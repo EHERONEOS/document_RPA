@@ -48,24 +48,37 @@ class SiFillDocumentGroupMixin:
                 )
 
     def select_requested_copies(self: "MscgwSiTask") -> None:
-        if self.content["copyUnfreighted"]:
-            dom = self.si_shadow._find(selectors.REQUESTED_COPIES_UNFREIGHTED)
-            if not dom.states.is_checked:
-                dom.click()
-            self.si_shadow.input_text(
+        for (
+            checkbox_selector,
+            num_selector,
+            checkbox_field,
+            num_field,
+            name,
+        ) in (
+            (
+                selectors.REQUESTED_COPIES_UNFREIGHTED,
                 selectors.COPIES_UNFREIGHTED_NUM,
-                self.content.get("numberOfCopy"),
-                "Copy Unfreighted 数量",
-            )
-        if self.content["copyFreighted"]:
-            dom = self.si_shadow._find(selectors.REQUESTED_COPIES_FREIGHTED)
-            if not dom.states.is_checked:
-                dom.click()
-            self.si_shadow.input_text(
+                "copyUnfreighted",
+                "numberOfCopy",
+                "Copy Unfreighted",
+            ),
+            (
+                selectors.REQUESTED_COPIES_FREIGHTED,
                 selectors.COPIES_FREIGHTED_NUM,
-                self.content.get("numberOfFreightedCopy"),
-                "Copy Freighted 数量",
-            )
+                "copyFreighted",
+                "numberOfFreightedCopy",
+                "Copy Freighted",
+            ),
+        ):
+            dom = self.si_shadow._find(checkbox_selector)
+            if dom.states.is_checked != bool(self.content[checkbox_field]):
+                dom.click()
+            if self.content[checkbox_field]:
+                self.si_shadow.input_text(
+                    num_selector,
+                    self.content.get(num_field),
+                    f"{name} 数量",
+                )
 
     def verify_document_group(self: "MscgwSiTask") -> None:
         """验证 Document Group 及其关联字段。"""

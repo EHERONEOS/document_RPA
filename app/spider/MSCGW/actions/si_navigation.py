@@ -132,11 +132,7 @@ class SiNavigationMixin:
             raise ElementNotFoundError(f"{name}目标值为空")
 
         normalize = lambda text: re.sub(r"\s+", " ", str(text or "")).strip().casefold()
-        words = target_text.split()
-        if words:
-            words[0] = re.sub(r"[\W_]+$", "", words[0])
-            words = [word for word in words if word]
-        if not words:
+        if not any(char.isalnum() for char in target_text):
             raise ElementNotFoundError(f"{name}目标值不包含可搜索单词：{target_text}")
 
         element = self.si_shadow._find(location, name)
@@ -146,10 +142,9 @@ class SiNavigationMixin:
         element.click()
 
         search_keywords = []
-        for index in range(1, len(words) + 1):
-            search_keyword = re.sub(r"[\W_]+$", "", " ".join(words[:index]))
-            if not search_keyword:
-                continue
+        search_length = min(4, len(target_text))
+        for _ in range(6):
+            search_keyword = target_text[:search_length]
             search_keywords.append(search_keyword)
             self.logger.info(f"搜索并选择{name}，搜索关键词：{search_keyword}")
             self.http.wait_api_finished(
@@ -167,6 +162,12 @@ class SiNavigationMixin:
                 self.page.run_js("arguments[0].blur();", element)
                 self.logger.info(f"选择{name}: {target_text}")
                 return True
+
+            if search_length >= len(target_text):
+                break
+            search_length += 1
+            while search_length < len(target_text) and not target_text[search_length - 1].isalpha():
+                search_length += 1
 
         raise ElementNotFoundError(
             f"{name}选项不存在：{target_text}；已尝试搜索：{'；'.join(search_keywords)}"

@@ -93,7 +93,7 @@ class DomHelper:
             )
         return elements
 
-    def click(self, locator, name=None, required=True,timeout=5):
+    def click(self, locator, name=None, required=True,timeout=5,by_js=False):
         """点击元素。"""
         name = name or locator
         element = self._find(locator, name, required, timeout)
@@ -106,7 +106,7 @@ class DomHelper:
                 )
             return False
         log(f"点击{name}")
-        element.click()
+        element.click(by_js=by_js)
         return True
 
     def click_all(self, locator, name=None, required=True,timeout=5):

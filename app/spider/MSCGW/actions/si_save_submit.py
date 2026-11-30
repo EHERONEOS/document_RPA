@@ -66,7 +66,7 @@ class SiSaveSubmitMixin:
                 self.attachments.append(self.download_draft_attachment(self.content.get("carrierBookingNumber")))
                 # self.get_server_free_draft()
             if self.context.rpa_operate == "SUBMIT_DIRECT":
-                self.si_shadow.click(selectors.FREE_SUBMIT_BOOKING_BTN, name="提交按钮")
+                self.si_shadow.click(selectors.FREE_SUBMIT_BOOKING_BTN, name="提交按钮",by_js=True)
                 deadline = time.monotonic() + 30
                 while time.monotonic() < deadline:
                     submit_error = self.si_shadow._find(
@@ -125,7 +125,7 @@ class SiSaveSubmitMixin:
             raise BusinessError("保存草稿件成功后等待60s下载预览按钮未可用 请勿重新发起任务!!!")
         self.si_shadow.click(selectors.DOWNLOAD_CLOSE_BTN, name="关闭下载预览按钮",required=False)
         if self.context.rpa_operate == "SUBMIT_DIRECT":
-            self.si_shadow.click(selectors.SUBMIT_BTN, name="提交按钮")
+            self.si_shadow.click(selectors.SUBMIT_BTN, name="提交按钮",by_js=True)
             is_submit_success = self.si_shadow._find(
                 selectors.SUBMIT_SUCCESS_MSG, name="提交成功消息", timeout=30, required=False
             )

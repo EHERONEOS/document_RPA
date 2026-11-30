@@ -325,13 +325,14 @@ class SiFillRequirementMixin:
 
     def _upload_one_attachment(self: "SnlwySiTask", index: int, item: dict) -> None:
         filename = Path(str(item.get("filename") or "")).name
+        display_filename = _cell_text(filename)
         file_type = _cell_text(item.get("fileType"))
-        if not filename:
+        if not display_filename:
             raise BusinessError(f"第{index + 1}个附件缺少文件名")
         if not file_type:
             raise BusinessError(f"第{index + 1}个附件缺少附件类型")
         shown = _cell_text(self.dom.get_text(selectors.ATTACHMENT_LIST, "附件列表"))
-        if filename in shown and file_type in shown:
+        if display_filename in shown and file_type in shown:
             self._mark_attachment_done(index)
             return
         local_path = self._download_cloud_file(item, filename)
@@ -342,15 +343,12 @@ class SiFillRequirementMixin:
             self._confirm_attachment_upload()
         finally:
             local_path.unlink(missing_ok=True)
-        shown = _cell_text(self.dom.get_text(selectors.ATTACHMENT_LIST, "附件列表"))
-        if filename not in shown:
-            raise FormValidationError(f"第{index + 1}个附件校验失败，实际值：{shown}，期望值：{filename}")
         self._mark_attachment_done(index)
 
     def _download_cloud_file(self: "SnlwySiTask", item: dict, filename: str) -> Path:
         """用 objectName 换临时地址，再把文件下到本地。"""
-        object_name = _cell_text(item.get("objectName"))
-        if not object_name:
+        object_name = item.get("objectName")
+        if not isinstance(object_name, str) or not object_name.strip():
             raise BusinessError(f"{filename}缺少 objectName")
         response = requests.get(_FILE_URL_API, params={"objectName": object_name}, timeout=30)
         if response.status_code != 200:

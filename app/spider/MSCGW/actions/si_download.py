@@ -16,6 +16,7 @@ from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode, urljoin, urlparse
+from uuid import uuid4
 
 from DrissionPage.errors import JavaScriptError
 
@@ -343,9 +344,10 @@ class SiDownloadMixin:
         queue_name = self.context.queue_name or "MSCGW"
         directory = Path(download_dir) / queue_name
         directory.mkdir(parents=True, exist_ok=True)
-        safe_booking = re.sub(r"[^A-Za-z0-9_-]+", "_", booking_numbers).strip("_") or "draft"
+        first_booking = booking_numbers.split(",", 1)[0]
+        safe_booking = re.sub(r"[^A-Za-z0-9_-]+", "_", first_booking).strip("_")[:32] or "draft"
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        file_path = directory / f"{safe_booking}_{timestamp}.pdf"
+        file_path = directory / f"{safe_booking}_{timestamp}_{uuid4().hex[:12]}.pdf"
         file_path.write_bytes(content)
         return file_path
 
