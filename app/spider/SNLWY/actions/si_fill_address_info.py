@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import TYPE_CHECKING
 
 from app.core.task.errors import FormValidationError
@@ -186,6 +187,21 @@ class SiFillAddressInfoMixin:
     def _fill_email(self: "SnlwySiTask", section: str, label: str, key: str) -> None:
         """邮箱按标签内容比较，兼容逗号分隔值及邮箱标签前缀。"""
         self._fill_rich_text(section, label, key, part=_EMAIL_PART, clear=_EMAIL_CLEAR)
+        # 邮箱定位的是外层容器，真正持有焦点的是组件内部的输入框。
+        self.page.run_js("const active = document.activeElement; if (active) active.blur();")
+        name = f"{section}{label}"
+        error = self.dom.get_text(
+            selectors.customer_info_selector(
+                section, label,
+                # error 也可能只是邮箱标签/容器的状态样式，不能读取其邮箱正文。
+                "*[contains(concat(' ',normalize-space(@class),' '),' el-form-item__error ')"
+                " or (normalize-space()='请输入正确的邮箱地址'"
+                " and not(*[normalize-space()='请输入正确的邮箱地址']))]",
+            ),
+            f"{name}异常提示", required=False, timeout=0.5,
+        ).strip()
+        if error:
+            raise FormValidationError(f"{name}官网提示：{error}")
 
     def _fill_show_on_bl(self: "SnlwySiTask", section: str, label: str, key: str) -> None:
         """仅在下发值非 None 时同步「提单中显示」。"""

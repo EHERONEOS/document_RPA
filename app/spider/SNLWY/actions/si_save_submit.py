@@ -32,15 +32,39 @@ class SiSaveSubmitMixin:
         # 保存通过异步接口完成，doc_loaded() 不会等待遮罩及表单重新渲染。
         self.download_draft(after_save=True)
         if self.context.rpa_operate == "SUBMIT_DIRECT":
-            self.dom.click(selectors.SUBMIT_BUTTON, name="提交按钮")
             self.page.run_js("""
-                window.__snlwyMessagesBeforeSubmit = new WeakSet(
-                    document.querySelectorAll('.el-message--success, .el-message--error')
-                );
+                const selector = '.el-message--success, .el-message--error';
+                const previous = new WeakSet(document.querySelectorAll(selector));
+                const result = {errors: new Set(), success: false};
+                const observer = new MutationObserver(() => {
+                    for (const message of document.querySelectorAll(selector)) {
+                        if (previous.has(message)) continue;
+                        const text = (message.innerText || message.textContent || '').trim();
+                        if (!text) continue;
+                        if (message.matches('.el-message--error')) result.errors.add(text);
+                        if (message.matches('.el-message--success') && text === '操作成功') {
+                            result.success = true;
+                        }
+                    }
+                });
+                observer.observe(document.documentElement, {
+                    childList: true, subtree: true, characterData: true,
+                    attributes: true, attributeFilter: ['class']
+                });
+                window.__snlwySubmitResult = {result, observer};
             """)
-            time.sleep(5)
-            self._wait_submit_result()
-        # raise "测试保存"
+            try:
+                self.dom.click(selectors.SUBMIT_BUTTON, name="提交按钮")
+                self._wait_submit_result()
+            finally:
+                try:
+                    self.page.run_js("""
+                        window.__snlwySubmitResult?.observer.disconnect();
+                        delete window.__snlwySubmitResult;
+                    """)
+                except BaseError:
+                    # 页面切换后，原页面的监听器已随文档销毁。
+                    pass
 
     def _click_submit_confirm(self: "SnlwySiTask", attempt: int) -> tuple[str, dict]:
         """在点击前采样按钮落点，保留驱动的实际返回结果。"""
@@ -100,27 +124,24 @@ class SiSaveSubmitMixin:
 
     def _wait_submit_result(self: "SnlwySiTask", timeout: float = 60) -> None:
         """等待官网提示，确认弹窗仍打开时最多点击三次。"""
-        attempts = 1
-        reason, probe = self._click_submit_confirm(attempts)
+        attempts = 0
+        reason, probe = "未检测到提交确认弹窗", {}
         deadline = time.monotonic() + timeout
         retry_interval = 10
-        next_retry_at = time.monotonic() + retry_interval
+        next_retry_at = None
         confirm_xpath = selectors.SUBMIT_CONFIRM_BUTTON.removeprefix("x:")
         while time.monotonic() < deadline:
             try:
                 status = self.page.run_js("""
-                    const previous = window.__snlwyMessagesBeforeSubmit;
+                    const result = window.__snlwySubmitResult?.result;
                     const visible = el => el.getClientRects().length > 0 &&
                         getComputedStyle(el).visibility === 'visible';
-                    const messages = selector => Array.from(document.querySelectorAll(selector))
-                        .filter(el => !previous?.has(el) && visible(el))
-                        .map(el => (el.innerText || '').trim());
                     const button = document.evaluate(arguments[0], document, null,
                         XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
                     const dialog = button?.closest('.el-message-box');
                     return {
-                        success: messages('.el-message--success').includes('操作成功'),
-                        error: messages('.el-message--error').filter(Boolean).join('；'),
+                        success: result?.success ?? false,
+                        error: result ? [...result.errors].join('；') : '',
                         dialog_visible: Boolean(dialog && visible(dialog) && visible(button))
                     };
                 """, confirm_xpath)
@@ -132,7 +153,11 @@ class SiSaveSubmitMixin:
                 raise ElementOperationError(f"官网提示：{status['error']}")
             if status['success']:
                 return
-            if next_retry_at is not None and time.monotonic() >= next_retry_at:
+            if attempts == 0 and status['dialog_visible']:
+                attempts = 1
+                reason, probe = self._click_submit_confirm(attempts)
+                next_retry_at = time.monotonic() + retry_interval
+            elif next_retry_at is not None and time.monotonic() >= next_retry_at:
                 if not status['dialog_visible']:
                     next_retry_at = None
                 else:

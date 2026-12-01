@@ -157,3 +157,32 @@ FREE_SUBMIT_BOOKING_BTN = "x://*[@title='Submit Request']"
 FREE_SUBMIT_CONFIRM_MSG = "text=Submit to Agency"
 FREE_SUBMIT_ERROR_MSG = "text=Unable to Submit"
 FREE_SUBMIT_OK = "c:[data-testid=btnOkConfirm]"
+
+
+
+SUBMIT_VGM_URL = "https://www.mymsc.com/myMSC/solas-vgm/submit-vgm"
+SUBMIT_VGM_SHADOW = "c:#solas-vgm-app"
+CLOSE_BUTTON = "x://button[text()='Start exploring']"
+VGM_BOOKING_INPUT = 'x://input[@placeholder="Please type a valid Identifier"]'
+_VGM_SIGNATURE_XPATH = '//input[@placeholder="Please type Signature Name" and not(@disabled)]'
+VGM_SIGNATURE_INPUT = f"x:{_VGM_SIGNATURE_XPATH}"
+VGM_SIGNATURE_ENABLED = 'c:input[placeholder="Please type Signature Name"]:enabled'
+VGM_WEIGHTING_PARTY_INPUT = 'x://input[@placeholder="Please type Party Name" and not(@disabled)]'
+VGM_INVALID_BOOKING_MESSAGE = "The provided qualifier is not valid"
+VGM_BOOKING_VALIDATION_RESULT = (
+    f'x:{_VGM_SIGNATURE_XPATH} | //p[normalize-space()="{VGM_INVALID_BOOKING_MESSAGE}"]'
+)
+VGM_CONTAINER_GRID = 'c:[role="grid"][aria-rowcount]'
+VGM_CONTAINER_UPLOAD = "c:button#upload-template-btn"
+VGM_CONTAINER_SCROLLER = 'c:[role="grid"] .MuiDataGrid-virtualScroller'
+VGM_CONTAINER_ROW = 'c:[role="grid"] [role="row"][data-rowindex="{index}"]'
+VGM_CONTAINER_NUMBER_CELL = ' [data-field="containerNumber"]'
+VGM_CONTAINER_NUMBER_READONLY = VGM_CONTAINER_NUMBER_CELL + ":not(.MuiDataGrid-cell--editable)"
+VGM_CONTAINER_WEIGHT_CELL = ' [data-field="exposedVgmWeight"]'
+VGM_CONTAINER_ERROR_ICON = ' [data-testid="error-icon"]'
+VGM_CONTAINER_CELL_EDITOR = ' input'
+VGM_CONTAINER_UNIT = ' [data-field="exposedVgmWeightUnit"] [role="combobox"]'
+VGM_CONTAINER_UNIT_OPTION = 'c:[role="listbox"] [role="option"][data-value="{unit}"]'
+VGM_CONTAINER_ROW_MENU = ' [data-field="actions"] button[aria-label="more"]'
+VGM_CONTAINER_ADD_ROW = 'x://li[@role="menuitem" and normalize-space()="Add Row"]'
+VGM_SUBMIT_BUTTON = "x://button[@data-testid='btnSubmitVgm']"

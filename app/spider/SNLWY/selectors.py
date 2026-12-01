@@ -143,6 +143,11 @@ HS_CODE_OPTIONS = (
 ADD_CONTAINER_BTN = "x://*[contains(@class,'container-title__actions')]//button[normalize-space()='添加箱']"
 CONTAINER_DIALOG = "c:.si-container-modal"
 CNTR_TAB = "c:#tab-CNTR"
+CONTAINER_BOOKING_MISMATCH = (
+    "x://div[contains(concat(' ',normalize-space(@class),' '),' cell ')]"
+    "//div[contains(concat(' ',normalize-space(@class),' '),' flex-1 ')]"
+    "[contains(normalize-space(),'与订舱单不匹配')]"
+)
 VGM_TAB = "c:#tab-VGM"
 DIALOG_ADD_CONTAINER_BTN = "c:.si-container-modal .add-cntr-btn"
 DIALOG_CONFIRM_BTN = "x://*[contains(@class,'si-container-modal')]//button[normalize-space()='确定添加']"

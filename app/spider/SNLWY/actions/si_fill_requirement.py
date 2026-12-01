@@ -8,12 +8,11 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import requests
-
 from DrissionPage.errors import NoRectError
 
 from app.core.task.errors import BusinessError, ElementNotFoundError, FormValidationError
 from app.spider.SNLWY import selectors
+from app.spider.common.cloud_file import download_cloud_file
 
 if TYPE_CHECKING:
     from app.spider.SNLWY.tasks.snlwy_si import SnlwySiTask
@@ -48,7 +47,6 @@ def _cell_text(value) -> str:
     return " ".join(str(value or "").split())
 
 
-_FILE_URL_API = "http://fec.cgofish.com/v1/file/url"
 _EMAIL_SEPARATORS = re.compile(r"[,，]+")
 _PAGE_EMAIL_SPLIT = re.compile(r"[\s,，×✕✖]+")
 
@@ -342,31 +340,24 @@ class SiFillRequirementMixin:
             self.dom._find(selectors.UPLOAD_FILE_DRAGGER, "选择附件").click.to_upload(str(local_path))
             self._confirm_attachment_upload()
         finally:
-            local_path.unlink(missing_ok=True)
+            self._cleanup_attachment_download(local_path)
         self._mark_attachment_done(index)
 
+    def _cleanup_attachment_download(self: "SnlwySiTask", local_path: Path) -> None:
+        for attempt in range(5):
+            try:
+                local_path.unlink(missing_ok=True)
+                return
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) != 32:
+                    raise
+                if attempt < 4:
+                    time.sleep(0.2)
+        self.logger.warn(f"[SNLWY] 本地附件仍被占用，暂未删除：{local_path}")
+
     def _download_cloud_file(self: "SnlwySiTask", item: dict, filename: str) -> Path:
-        """用 objectName 换临时地址，再把文件下到本地。"""
-        object_name = item.get("objectName")
-        if not isinstance(object_name, str) or not object_name.strip():
-            raise BusinessError(f"{filename}缺少 objectName")
-        response = requests.get(_FILE_URL_API, params={"objectName": object_name}, timeout=30)
-        if response.status_code != 200:
-            raise BusinessError(f"{filename}获取下载地址失败：HTTP {response.status_code}")
-        payload = response.json()
-        if payload.get("code") != 200:
-            raise BusinessError(f"{filename}获取下载地址失败：{payload.get('message')}")
-        url = _cell_text((payload.get("data") or {}).get("url"))
-        if not url:
-            raise BusinessError(f"{filename}获取下载地址失败：响应没有 url")
-        file_response = requests.get(url, timeout=60)
-        if file_response.status_code != 200 or not file_response.content:
-            raise BusinessError(f"{filename}下载失败：HTTP {file_response.status_code}")
         save_dir = Path(getattr(self.dom, "download_dir", None) or tempfile.gettempdir())
-        save_dir.mkdir(parents=True, exist_ok=True)
-        local_path = save_dir / filename
-        local_path.write_bytes(file_response.content)
-        return local_path
+        return download_cloud_file(item, save_dir / filename)
 
     def _attachment_dialog_visible(self: "SnlwySiTask") -> bool:
         """弹窗节点关闭后仍留在页面里，真正隐藏的是外层遮罩。"""
@@ -409,15 +400,12 @@ class SiFillRequirementMixin:
             raise FormValidationError(f"附件类型校验失败，实际值：{display}，期望值：{file_type}")
 
     def _confirm_attachment_upload(self: "SnlwySiTask") -> None:
-        confirm = None
         for _ in range(10):
-            confirm = self.dom._find(selectors.UPLOAD_CONFIRM, "确定上传", required=False, timeout=1)
-            if confirm:
+            if self.dom.click(selectors.UPLOAD_CONFIRM, "确定上传", required=False, timeout=1):
                 break
             time.sleep(0.3)
-        if not confirm:
-            raise FormValidationError("附件未选中，确定按钮不可用")
-        self.dom.click(selectors.UPLOAD_CONFIRM, "确定上传")
+        else:
+            raise FormValidationError("等待附件上传确认超时，确定按钮不可用")
         for _ in range(10):
             if not self._attachment_dialog_visible():
                 return

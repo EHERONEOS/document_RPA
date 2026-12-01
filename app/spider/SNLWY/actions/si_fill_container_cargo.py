@@ -426,6 +426,15 @@ class SiFillContainerCargoMixin:
     def _verify_container_rows(self: "SnlwySiTask", containers: list[dict]) -> None:
         """按页面实际展示校验箱详情和 VGM，通过后删除剩余字段。"""
         self.dom.click(selectors.CNTR_TAB, "箱详情")
+        mismatch = self.dom._find(
+            selectors.CONTAINER_BOOKING_MISMATCH,
+            "实装箱汇总与订舱单不匹配提示",
+            required=False,
+            timeout=2,
+        )
+        if mismatch and mismatch.states.is_displayed:
+            raise FormValidationError(f"实装箱汇总：{mismatch.text.strip()}")
+
         for index, container in enumerate(containers):
             with self._step(f"集装箱 第{index + 1}箱 {container.get('containerNo', '')} 校验"):
                 self._verify_cntr_tab_row(container, index)

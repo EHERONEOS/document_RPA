@@ -3,11 +3,14 @@
 from app.core.task.errors import RouteNotFoundError
 from app.core.task.router import CarrierRoute
 from app.spider.MSCGW.tasks.mscgw_si import mscgw_si
+from app.spider.MSCGW.tasks.mscgw_vgm import mscgw_vgm
+
 
 
 ROUTES = {
     "FHT_MSCGW_SI": CarrierRoute("FHT", "SI", mscgw_si),
     "DAN_MSCGW_SI": CarrierRoute("DAN", "SI", mscgw_si),
+    "DAN_MSCGW_VGM": CarrierRoute("DAN", "VGM", mscgw_vgm),
 }
 
 
