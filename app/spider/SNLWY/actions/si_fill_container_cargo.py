@@ -22,43 +22,6 @@ _SELECT_INPUT = "*[contains(@class,'el-select__input')]"
 _SELECT_DISPLAY = "*[contains(@class,'el-select')]"
 _VALUE_INPUT_MARKERS = ("el-input__inner", "el-textarea__inner")
 
-# 添加箱弹窗。箱号标签文本带星号。可搜索下拉需要先输入再点同名选项。
-_CONTAINER_FIELDS = (
-    {"label": "箱号*", "key": "containerNo", "select": True, "search": True},
-    {"label": "箱经营人", "key": "soc", "select": True},
-    {"label": "尺寸", "key": "containerSize", "select": True, "search": True},
-    {"label": "箱型", "key": "splitContainerType", "select": True, "search": True},
-    {"label": "铅封号", "key": "sealNo", "part": _INPUT_PART},
-    {"label": "件数", "key": "packages", "part": _INPUT_PART},
-    {"label": "毛重(KGS)", "key": "grossWeight", "part": _INPUT_PART},
-    {"label": "体积(CBM)", "key": "volume", "part": _INPUT_PART},
-)
-_VGM_FIELDS = (
-    {"label": "称重方法", "key": "method", "select": True},
-    {"label": "称重时间", "key": "weightingDate", "part": _INPUT_PART, "date": True},
-    {"label": "VGM箱总重", "key": "weight", "part": _INPUT_PART},
-    {"label": "称重地点", "key": "weightingPlace", "part": _INPUT_PART},
-    {"label": "签名验证", "key": "signature", "part": _INPUT_PART},
-)
-
-# 网站字段名、下发字段名、输入节点。
-_CARGO_SUMMARY_FIELDS = (
-    {"label": "唛头", "key": "totalMarks", "part": _CONTENT_PART},
-    {"label": "货物描述", "key": "totalGoodsDesc", "part": _CONTENT_PART},
-    {"label": "中文品名", "key": "totalCnGoodsDesc", "part": _TEXTAREA_PART},
-    {"label": "HS Code", "key": "totalHsCode", "select": _SELECT_INPUT, "hs_code": True},
-    {
-        "label": "包装名称",
-        "key": "totalAmountUnitName",
-        "select": _SELECT_INPUT,
-        "options": selectors.COUNTRY_OPTIONS,
-    },
-    {"label": "包装代码", "key": "totalAmountUnit", "verify_only": True},
-    {"label": "箱内件数", "key": "totalAmount", "part": _INPUT_PART},
-    {"label": "毛重(KGS)", "key": "totalGrossWeight", "part": _INPUT_PART},
-    {"label": "体积(CBM)", "key": "totalVolume", "part": _INPUT_PART},
-)
-
 
 def _text(value) -> str:
     return "" if value is None else str(value)
@@ -105,28 +68,49 @@ class SiFillContainerCargoMixin:
         self._fill_containers()
 
     def _fill_cargo_summary(self: "SnlwySiTask") -> None:
-        """填写并校验货物汇总，表单项都在 .cargo-content 内。"""
+        """按页面顺序逐项填写货物汇总，最后统一校验。"""
         self.dom.scroll_to_see("c:.cargo-content", name="货物信息")
-        for config in _CARGO_SUMMARY_FIELDS:
-            self._fill_cargo_field(config)
+
+        # 1. 货物描述：唛头和英文品名为富文本，中文品名为普通文本域。
+        self._fill_cargo_text("唛头", "totalMarks")
+        self._fill_cargo_text("货物描述", "totalGoodsDesc")
+        self._fill_cargo_input("中文品名", "totalCnGoodsDesc", part=_TEXTAREA_PART)
+
+        # 2. 商品和包装：HS Code 搜索编码，包装代码由包装名称联动带出。
+        self._fill_cargo_select("HS Code", "totalHsCode", hs_code=True)
+        self._fill_cargo_select("包装名称", "totalAmountUnitName")
+
+        # 3. 数量、重量和体积。
+        self._fill_cargo_input("箱内件数", "totalAmount")
+        self._fill_cargo_input("毛重(KGS)", "totalGrossWeight")
+        self._fill_cargo_input("体积(CBM)", "totalVolume")
+
+        # 4. 统一校验，通过后移除已处理字段。
         self._verify_cargo_summary()
 
-    def _fill_cargo_field(self: "SnlwySiTask", config: dict) -> None:
-        label, key = config["label"], config["key"]
-        if config.get("verify_only"):
-            return
-        if config.get("select"):
-            self._fill_cargo_select(config)
-            return
+    def _fill_cargo_text(
+        self: "SnlwySiTask", label: str, key: str,
+        *, part: str = _CONTENT_PART,
+    ) -> None:
+        """内容不同时清空重填，富文本保留原始空白。"""
         self._fill_cargo_field_if_changed(
-            selectors.cargo_content_selector(label, config["part"]),
+            selectors.cargo_content_selector(label, part),
             label,
             key,
         )
 
-    def _fill_cargo_select(self: "SnlwySiTask", config: dict) -> None:
+    def _fill_cargo_input(
+        self: "SnlwySiTask", label: str, key: str,
+        *, part: str = _INPUT_PART,
+    ) -> None:
+        """普通输入框和文本域使用 value 比较，并由 input_text 清空。"""
+        self._fill_cargo_text(label, key, part=part)
+
+    def _fill_cargo_select(
+        self: "SnlwySiTask", label: str, key: str,
+        *, options: str = selectors.COUNTRY_OPTIONS, hs_code: bool = False,
+    ) -> None:
         """包装名称相同时先切换其他选项，触发包装代码联动。"""
-        label, key = config["label"], config["key"]
         value = _text(self.content.get(key, "")).strip()
         if not value:
             return
@@ -134,8 +118,7 @@ class SiFillContainerCargoMixin:
             selectors.cargo_content_selector(label, _SELECT_DISPLAY),
             label,
         )
-        field_selector = selectors.cargo_content_selector(label, config["select"])
-        options = config.get("options", selectors.COUNTRY_OPTIONS)
+        field_selector = selectors.cargo_content_selector(label, _SELECT_INPUT)
         if key == "totalAmountUnitName" and value == display.strip():
             # 初始化可能只有包装名称，重复点击同名选项不会触发 change。
             self.dom.click(field_selector, name=label)
@@ -151,7 +134,7 @@ class SiFillContainerCargoMixin:
                 raise ElementNotFoundError(f"{label}没有可切换的其他选项：{value}")
         elif key != "totalAmountUnitName" and value in display:
             return
-        if config.get("hs_code"):
+        if hs_code:
             self._select_hs_code(label, value)
             return
         self.dom.select_by_word(
@@ -205,35 +188,51 @@ class SiFillContainerCargoMixin:
 
     def _verify_cargo_summary(self: "SnlwySiTask") -> None:
         """校验已填货物汇总字段，通过后从 remain_content 删除。"""
-        for config in _CARGO_SUMMARY_FIELDS:
-            label, key = config["label"], config["key"]
-            if config.get("verify_only"):
-                self.verify_page_value(
-                    selector=selectors.cargo_content_text_selector(label),
-                    field_path=key,
-                    selector_type="text",
-                    name=label,
-                    skip_if_empty=True,
-                )
-                continue
-            if config.get("select"):
-                self._verify_cargo_select(config)
-                continue
-            if key not in self.content:
-                self.mark_field_done(key)
-                continue
-            part = config["part"]
-            selector_type = "value" if _is_value_input(part) else "raw_text"
-            self.verify_page_value(
-                selector=selectors.cargo_content_selector(label, part),
-                field_path=key,
-                selector_type=selector_type,
-                name=label,
-            )
+        # 1. 货物描述：按填写顺序逐字段校验。
+        self._verify_cargo_text("唛头", "totalMarks")
+        self._verify_cargo_text("货物描述", "totalGoodsDesc")
+        self._verify_cargo_input("中文品名", "totalCnGoodsDesc", part=_TEXTAREA_PART)
 
-    def _verify_cargo_select(self: "SnlwySiTask", config: dict) -> None:
+        # 2. 商品和包装：包装代码为只读文本，仅校验。
+        self._verify_cargo_select("HS Code", "totalHsCode")
+        self._verify_cargo_select("包装名称", "totalAmountUnitName")
+        self.verify_page_value(
+            selector=selectors.cargo_content_text_selector("包装代码"),
+            field_path="totalAmountUnit",
+            selector_type="text",
+            name="包装代码",
+            skip_if_empty=True,
+        )
+
+        # 3. 数量、重量和体积。
+        self._verify_cargo_input("箱内件数", "totalAmount")
+        self._verify_cargo_input("毛重(KGS)", "totalGrossWeight")
+        self._verify_cargo_input("体积(CBM)", "totalVolume")
+
+    def _verify_cargo_text(
+        self: "SnlwySiTask", label: str, key: str,
+        *, part: str = _CONTENT_PART, selector_type: str = "raw_text",
+    ) -> None:
+        """校验文本；未下发字段按原有规则标记完成。"""
+        if key not in self.content:
+            self.mark_field_done(key)
+            return
+        self.verify_page_value(
+            selector=selectors.cargo_content_selector(label, part),
+            field_path=key,
+            selector_type=selector_type,
+            name=label,
+        )
+
+    def _verify_cargo_input(
+        self: "SnlwySiTask", label: str, key: str,
+        *, part: str = _INPUT_PART,
+    ) -> None:
+        """普通输入框和文本域按 value 校验。"""
+        self._verify_cargo_text(label, key, part=part, selector_type="value")
+
+    def _verify_cargo_select(self: "SnlwySiTask", label: str, key: str) -> None:
         """下拉展示文本包含下发值即通过，和收发通国家及地区一致。"""
-        label, key = config["label"], config["key"]
         value = _text(self.content.get(key, "")).strip()
         if not value:
             self.mark_field_done(key)
@@ -312,9 +311,22 @@ class SiFillContainerCargoMixin:
             self.dom.click(selectors.CONTAINER_TYPE_MISMATCH_CONTINUE, "继续")
 
     def _fill_one_container(self: "SnlwySiTask", container: dict, index: int) -> None:
+        """按弹窗顺序填写单箱信息，启用 VGM 后继续填写称重信息。"""
         name = f"第{index + 1}个箱"
-        for config in _CONTAINER_FIELDS:
-            self._fill_dialog_field(container, config, name)
+
+        # 1. 箱号和箱型：箱号标签带星号，可搜索下拉先输入再选同名选项。
+        self._fill_dialog_select(container, name, "箱号*", "containerNo", search=True)
+        self._fill_dialog_select(container, name, "箱经营人", "soc")
+        self._fill_dialog_select(container, name, "尺寸", "containerSize", search=True)
+        self._fill_dialog_select(container, name, "箱型", "splitContainerType", search=True)
+
+        # 2. 铅封号、件数、重量和体积。
+        self._fill_dialog_input(container, name, "铅封号", "sealNo")
+        self._fill_dialog_input(container, name, "件数", "packages")
+        self._fill_dialog_input(container, name, "毛重(KGS)", "grossWeight")
+        self._fill_dialog_input(container, name, "体积(CBM)", "volume")
+
+        # 3. VGM：先确认称重区域已展开，再填写称重方法、时间、重量和签名。
         if not _as_bool(container.get("isVgm")):
             return
         # 选择箱号可能自动带出并展开 VGM，此时页面没有“添加 VGM”按钮。
@@ -334,43 +346,46 @@ class SiFillContainerCargoMixin:
         if not vgm_visible:
             self._click_in_dialog(selectors.DIALOG_VGM_BTN, f"{name}添加 VGM")
             time.sleep(0.5)
-        for config in _VGM_FIELDS:
-            self._fill_dialog_field(container, config, name)
+        self._fill_dialog_select(container, name, "称重方法", "method")
+        self._fill_dialog_input(container, name, "称重时间", "weightingDate", date=True)
+        self._fill_dialog_input(container, name, "VGM箱总重", "weight")
+        self._fill_dialog_input(container, name, "称重地点", "weightingPlace")
+        self._fill_dialog_input(container, name, "签名验证", "signature")
 
-    def _fill_dialog_field(self: "SnlwySiTask", container: dict, config: dict, name: str) -> None:
-        label, key = config["label"], config["key"]
+    def _fill_dialog_input(
+        self: "SnlwySiTask", container: dict, name: str, label: str, key: str,
+        *, date: bool = False,
+    ) -> None:
+        """仅填写非空值；日期输入后回车确认。"""
         value = _text(container.get(key, "")).strip()
         if not value:
             return
         field_name = f"{name}{label}"
-        selector = selectors.container_dialog_selector(
-            label,
-            config.get("select") and _SELECT_INPUT or config["part"],
-        )
+        selector = selectors.container_dialog_selector(label, _INPUT_PART)
         self._scroll_dialog_field(selector, field_name)
-        if config.get("select"):
-            self._fill_dialog_select(label, value, field_name, config.get("search", False))
-            return
-        if config.get("date"):
+        if date:
             self.dom.input_text(selector, value, name=field_name, blur=False)
             self.dom._find(selector, field_name).input(Keys.ENTER)
             return
         self.dom.input_text(selector, value, name=field_name)
 
     def _fill_dialog_select(
-        self: "SnlwySiTask",
-        label: str,
-        value: str,
-        field_name: str,
-        search: bool,
+        self: "SnlwySiTask", container: dict, name: str, label: str, key: str,
+        *, search: bool = False,
     ) -> None:
+        """仅选择非空值；搜索型下拉优先点击完全匹配的选项。"""
+        value = _text(container.get(key, "")).strip()
+        if not value:
+            return
+        field_name = f"{name}{label}"
+        field_selector = selectors.container_dialog_selector(label, _SELECT_INPUT)
+        self._scroll_dialog_field(field_selector, field_name)
         display = self.dom.get_text(
             selectors.container_dialog_selector(label, _SELECT_DISPLAY),
             field_name,
         )
         if value in display and "请选择" not in display:
             return
-        field_selector = selectors.container_dialog_selector(label, _SELECT_INPUT)
         if not search:
             self.dom.select_by_word(
                 field_selector,
@@ -522,8 +537,13 @@ class SiFillContainerCargoMixin:
             raise FormValidationError(f"{name}{header}校验失败，实际值：{actual}，期望值：{expected}")
 
     def _mark_containers_done(self: "SnlwySiTask", containers: list[dict]) -> None:
-        keys = [config["key"] for config in (*_CONTAINER_FIELDS, *_VGM_FIELDS)]
-        keys.extend(("isVgm", "containerStatus", "isOog"))
+        """箱详情和 VGM 校验通过后，按原有规则移除已处理字段。"""
+        keys = (
+            "containerNo", "soc", "containerSize", "splitContainerType",
+            "sealNo", "packages", "grossWeight", "volume",
+            "method", "weightingDate", "weight", "weightingPlace", "signature",
+            "isVgm", "containerStatus", "isOog",
+        )
         for index in range(len(containers)):
             for key in keys:
                 self.mark_field_done(["containers", index, key])

@@ -8,7 +8,7 @@ from DrissionPage._pages.chromium_base import ChromiumBase
 from app.core.integrations.notifier import ProcessingNotifier
 from app.core.integrations.oss import OssClient
 from app.core.integrations.publisher import ResultPublisher
-from app.core.integrations.redis_client import get_redis_db_client
+from app.core.integrations.redis_client import RedisProxy, get_redis_db_client
 from app.core.page.recorder import Recorder
 from app.core.page.http import HttpHelper
 from app.core.page.dom import DomHelper
@@ -104,6 +104,10 @@ class BaseRpaTask:
         )
         
 
+
+    def get_browser_proxy(self):
+        """仅在任务启用代理时，由浏览器管理器获取一次代理。"""
+        return RedisProxy().get_proxy()
 
     def run(self):
         """执行完整任务生命周期。"""

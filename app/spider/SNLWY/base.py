@@ -15,6 +15,7 @@ class SnlwyBase(FieldVerificationMixin, LoginMixin, BaseRpaTask):
     """复用 SNLWY 账号的 Cookie 和登录流程。"""
 
     carrier_code = "SNLWY"
+    use_proxy = True
     login_url = selectors.LOGIN_URL
     index_url = selectors.INDEX_URL
     screenshot_expand_root_selector = ".si-detail"

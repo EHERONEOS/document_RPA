@@ -67,13 +67,26 @@ class BrowserManager:
             co.set_user_data_path(options.user_data_path)
             for argument in options.arguments:
                 co.set_argument(argument)
-            if getattr(task, "use_proxy", False):
+            # 已有进程保留其原代理配置；只在需要启动新进程时获取代理。
+            reuse_browser = not BrowserPortRegistry._is_port_available(options.port)
+            co.existing_only(reuse_browser)
+            proxy = None
+            use_proxy = bool(getattr(task, "use_proxy", False))
+            if use_proxy and not reuse_browser:
                 get_browser_proxy = getattr(task, "get_browser_proxy", None)
                 if not callable(get_browser_proxy):
                     raise BrowserStartError("任务已启用代理但未提供 get_browser_proxy 方法")
-                proxy = get_browser_proxy()
+                try:
+                    proxy = get_browser_proxy()
+                except Exception as exc:
+                    log(f"获取代理失败，改用直连：{exc}", level="WARNING")
+                co.remove_argument("--proxy-server")
+                co.remove_argument("--no-proxy-server")
                 if proxy:
                     co.set_proxy(proxy)
+                else:
+                    co.set_argument("--no-proxy-server")
+                    log("未获取到代理，使用直连")
             if options.incognito:
                 co.set_argument("--incognito")
             co.set_pref("download.default_directory", options.download_path)
@@ -83,12 +96,44 @@ class BrowserManager:
                 co.set_load_mode("none")
             self.browser = Chromium(co)
             self.page = self.browser.latest_tab
+            if reuse_browser:
+                log("复用已有浏览器，保留原代理配置，不重新获取代理")
+            # 复用时不再获取代理，但原进程可能仍使用上次配置的代理。
+            # 对启用代理的任务也检查目标页，失效时统一回退到直连。
+            if proxy or (reuse_browser and use_proxy):
+                target_url = getattr(task, "index_url", None) or getattr(task, "login_url", None)
+                if not target_url:
+                    raise BrowserStartError("启用代理的任务需要配置 index_url 或 login_url")
+                try:
+                    self._check_target_page(target_url)
+                except Exception as exc:
+                    log(f"启用代理的任务访问目标页失败，重启浏览器并直连重试一次：{exc}", level="WARNING")
+                    self.browser.quit(timeout=5, force=True)
+                    self.browser = None
+                    self.page = None
+                    co.remove_argument("--proxy-server")
+                    co.set_argument("--no-proxy-server")
+                    co.existing_only(False)
+                    self.browser = Chromium(co)
+                    self.page = self.browser.latest_tab
+                    self._check_target_page(target_url)
+                finally:
+                    if self.page is not None and not options.wait_page_load:
+                        self.page.set.load_mode.none()
             ensure_browser_window_ready(self.page) # 确保浏览器窗口可见(防止截屏 录屏失败)
             self._register_started_browser()
             log(f"浏览器启动或接管成功 port={options.port} profile={options.user_data_path}")
             return self.page
         except Exception as exc:
             raise BrowserStartError(f"浏览器启动或接管失败：{exc}") from exc
+
+    def _check_target_page(self, url):
+        """实际等待首页加载；禁止内置重试，回退只由 start 控制。"""
+        self.page.set.load_mode.normal()
+        if not self.page.get(url, show_errmsg=True, retry=0, timeout=30):
+            raise ConnectionError("目标页访问失败")
+        if str(self.page.url).startswith("chrome-error://"):
+            raise ConnectionError("目标页进入浏览器网络错误页面")
 
     def close(self):
         """保留浏览器进程，不主动关闭。"""
