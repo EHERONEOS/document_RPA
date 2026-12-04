@@ -81,11 +81,27 @@ class SiNavigationMixin:
         )
         if res.get("response", {}).get("code") != 0:
             raise BusinessError(f"生成提单校验失败;官网提示信息:{res.get('response', {}).get('msg')}")
+        self._handle_create_bl_confirmation()
         time.sleep(3)
         url = str(getattr(self.page, "url", "") or "")
         if not selectors.CREATE_BL_URL in url:
             raise BusinessError(f"跳转至生成提单页面失败")
 
+
+    def _handle_create_bl_confirmation(self: "SnlwySiTask") -> None:
+        """生成提单可能要求确认额外费用，仅在允许继续时确认。"""
+        dialog = self.dom._find(
+            "c:.el-message-box", "生成提单确认弹窗", required=False, timeout=5
+        )
+        if not dialog or not dialog.states.is_displayed:
+            return
+        if not self.continue_to_submit:
+            raise BusinessError("生成提单出现弹窗请确认是否继续")
+        buttons = dialog.eles("x:.//button[normalize-space(.)='继续']", timeout=3)
+        button = next((button for button in buttons if button.states.is_clickable), None)
+        if not button:
+            raise ElementOperationError("生成提单弹窗中的继续按钮不可点击")
+        button.click(by_js=True)
 
     def _ensure_booking_initialized(self: "SnlwySiTask") -> None:
         """复用登录校验的初始化；离开过订舱页或重复调用时重新加载。"""

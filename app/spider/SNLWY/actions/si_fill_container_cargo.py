@@ -80,7 +80,9 @@ class SiFillContainerCargoMixin:
         self._fill_cargo_select("HS Code", "totalHsCode", hs_code=True)
         self._fill_cargo_select("包装名称", "totalAmountUnitName")
 
-        # 3. 数量、重量和体积。
+        # 3. 有默认箱时这三项为只读汇总，先清空箱列表让页面恢复输入框。
+        self.dom.click(selectors.CNTR_TAB, "箱详情")
+        self._delete_all_containers()
         self._fill_cargo_input("箱内件数", "totalAmount")
         self._fill_cargo_input("毛重(KGS)", "totalGrossWeight")
         self._fill_cargo_input("体积(CBM)", "totalVolume")
@@ -246,31 +248,48 @@ class SiFillContainerCargoMixin:
         self.mark_field_done(key)
 
     def _fill_containers(self: "SnlwySiTask") -> None:
-        """点击添加箱，按 containers 逐箱填写后确定添加。"""
+        """先清空官网默认箱，再按下发数据逐箱添加并统一校验。"""
         containers = self.content.get("containers") or []
         if not containers:
             raise BusinessError("后台下发的集装箱信息为空")
         if any(_as_bool(container.get("isOog")) for container in containers):
             raise BusinessError("添加OOG功能需要调试 请联系RPA人员")
-        pending = [
-            (index, container)
-            for index, container in enumerate(containers)
-            if not self._container_row_exists(_text(container.get("containerNo")).strip())
-        ]
-        if not pending:
-            # 重跑时箱号可能已存在，但重量、封号或 VGM 仍可能与下发不一致。
-            self._verify_container_rows(containers)
-            return
+        self.dom.click(selectors.CNTR_TAB, "箱详情")
+        self._delete_all_containers()
 
         self.dom.scroll_to_see(selectors.ADD_CONTAINER_BTN, name="添加箱")
         self.dom.click(selectors.ADD_CONTAINER_BTN, name="添加箱")
         self.dom._find(selectors.CONTAINER_DIALOG, "添加箱信息")
-        for offset, (index, container) in enumerate(pending):
-            if offset:
+        for index, container in enumerate(containers):
+            if index:
                 self.dom.click(selectors.DIALOG_ADD_CONTAINER_BTN, name=f"添加第{index + 1}个箱")
                 time.sleep(0.5)
             with self._step(f"集装箱 第{index + 1}箱 {container.get('containerNo', '')} 填写"):
                 self._fill_one_container(container, index)
+        self._confirm_container_dialog()
+        self._verify_container_rows(containers)
+
+    def _delete_all_containers(self: "SnlwySiTask") -> None:
+        """每次删除当前第一行，等待行数减少，避免节点失效或漏删。"""
+        remaining = len(self.dom._find_eles(
+            selectors.CONTAINER_ROWS, "箱信息列表", required=False, timeout=1,
+        ) or [])
+        while remaining:
+            self.dom.scroll_to_see(selectors.DELETE_FIRST_CONTAINER_BTN, name="删除默认箱")
+            self.dom.click(selectors.DELETE_FIRST_CONTAINER_BTN, name="删除默认箱")
+            for _ in range(10):
+                current = len(self.dom._find_eles(
+                    selectors.CONTAINER_ROWS, "删除后的箱信息列表", required=False, timeout=0.5,
+                ) or [])
+                if current < remaining:
+                    remaining = current
+                    break
+                time.sleep(0.3)
+            else:
+                raise FormValidationError(f"删除默认箱失败，官网仍有 {current} 个箱，停止添加")
+
+    def _confirm_container_dialog(self: "SnlwySiTask") -> None:
+        """确认添加并等待弹窗关闭。"""
         self._click_in_dialog(selectors.DIALOG_CONFIRM_BTN, "确定添加")
         self._continue_if_container_type_mismatch()
         for _ in range(10):
@@ -279,7 +298,6 @@ class SiFillContainerCargoMixin:
             time.sleep(0.3)
         else:
             raise FormValidationError("确定添加后箱信息弹窗未关闭")
-        self._verify_container_rows(containers)
 
     def _container_dialog_visible(self: "SnlwySiTask") -> bool:
         """关闭后弹窗节点可能还在，真正隐藏的是外层遮罩。"""

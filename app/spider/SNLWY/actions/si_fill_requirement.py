@@ -304,22 +304,47 @@ class SiFillRequirementMixin:
         self.mark_field_done(key)
 
     def _fill_attachments(self: "SnlwySiTask") -> None:
-        """按 cloudFileList 下载附件并上传。不点整页提交。"""
+        """先清空默认附件，再按 cloudFileList 下载上传。不点整页提交。"""
         if "cloudFileList" not in self.content:
             self.mark_field_done("cloudFileList")
             return
         files = self.content.get("cloudFileList")
         if not isinstance(files, list):
             raise BusinessError(f"cloudFileList必须是列表，实际类型：{type(files).__name__}")
-        if not files:
-            self.mark_field_done("cloudFileList")
-            return
-        self.dom.scroll_to_see(selectors.ATTACHMENT_ADD, name="附件")
         for index, item in enumerate(files):
             if not isinstance(item, dict):
                 raise BusinessError(f"第{index + 1}个附件必须是对象")
+            if not _cell_text(Path(str(item.get("filename") or "")).name):
+                raise BusinessError(f"第{index + 1}个附件缺少文件名")
+            if not _cell_text(item.get("fileType")):
+                raise BusinessError(f"第{index + 1}个附件缺少附件类型")
+        self.dom.scroll_to_see(selectors.ATTACHMENT_ADD, name="附件")
+        self._delete_all_attachments()
+        if not files:
+            self.mark_field_done("cloudFileList")
+            return
+        for index, item in enumerate(files):
             with self._step(f"附件 第{index + 1}个 {item.get('filename', '')}"):
                 self._upload_one_attachment(index, item)
+
+    def _delete_all_attachments(self: "SnlwySiTask") -> None:
+        """逐个删除默认附件，确认数量减少后再处理下一项。"""
+        remaining = len(self.dom._find_eles(
+            selectors.ATTACHMENT_ITEMS, "附件列表", required=False, timeout=1,
+        ) or [])
+        while remaining:
+            self.dom.scroll_to_see(selectors.ATTACHMENT_DELETE_FIRST, name="删除默认附件")
+            self.dom.click(selectors.ATTACHMENT_DELETE_FIRST, name="删除默认附件")
+            for _ in range(10):
+                current = len(self.dom._find_eles(
+                    selectors.ATTACHMENT_ITEMS, "删除后的附件列表", required=False, timeout=0.5,
+                ) or [])
+                if current < remaining:
+                    remaining = current
+                    break
+                time.sleep(0.3)
+            else:
+                raise FormValidationError(f"删除默认附件失败，官网仍有 {current} 个附件，停止上传")
 
     def _upload_one_attachment(self: "SnlwySiTask", index: int, item: dict) -> None:
         filename = Path(str(item.get("filename") or "")).name

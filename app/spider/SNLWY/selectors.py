@@ -143,6 +143,15 @@ HS_CODE_OPTIONS = (
 ADD_CONTAINER_BTN = "x://*[contains(@class,'container-title__actions')]//button[normalize-space()='添加箱']"
 CONTAINER_DIALOG = "c:.si-container-modal"
 CNTR_TAB = "c:#tab-CNTR"
+CONTAINER_ROWS = (
+    "x://*[contains(@class,'cntr-card')]"
+    "//*[contains(@class,'el-table__body-wrapper')]"
+    "//table[contains(@class,'el-table__body')]//tr[td[2]//p[1]]"
+)
+DELETE_FIRST_CONTAINER_BTN = (
+    "x:(" + CONTAINER_ROWS.removeprefix("x:") + ")[1]"
+    "/td[4]/descendant::i[contains(@class,'el-icon')][2]"
+)
 CONTAINER_BOOKING_MISMATCH = (
     "x://div[contains(concat(' ',normalize-space(@class),' '),' cell ')]"
     "//div[contains(concat(' ',normalize-space(@class),' '),' flex-1 ')]"
@@ -169,15 +178,21 @@ def container_dialog_selector(label: str, part: str) -> str:
 
 
 def container_row_selector(container_no: str) -> str:
-    """定位箱详情表中包含指定箱号的行。
+    """按完整箱号定位箱详情行，避免前缀相同的箱号误匹配。
 
     箱列表不在 #pane-CNTR 内，页签节点是空的，表格在 .cntr-card 里。
     """
+    if "'" not in container_no:
+        literal = f"'{container_no}'"
+    elif '"' not in container_no:
+        literal = f'"{container_no}"'
+    else:
+        literal = 'concat(' + ',"\'",'.join(f"'{part}'" for part in container_no.split("'")) + ')'
     return (
         "x://*[contains(@class,'cntr-card')]"
         "//*[contains(@class,'el-table__body-wrapper')]"
         "//*[contains(@class,'el-table__body')]"
-        f"//tr[contains(normalize-space(),'{container_no}')]"
+        f"//tr[./td[2]//p[1][normalize-space()={literal}]]"
     )
 ELEMENT_SELECT_OPTIONS = "x://*[contains(@class,'el-popper')][not(contains(@style,'display: none')) and not(contains(@style,'display:none'))]//ul/li"
 SECOND_NOTIFY_CHECK = "x://*[contains(@class,'customer-info')]//label[normalize-space()='第二通知人']"
@@ -264,6 +279,11 @@ DISCHARGE_YARD_SELECTED = (
 
 ATTACHMENT_ADD = "x://*[contains(@class,'additional-attach')]//*[contains(@class,'add-box')]"
 ATTACHMENT_LIST = "x://*[contains(@class,'additional-attach')]//*[contains(@class,'attachment-list')]"
+ATTACHMENT_ITEMS = ATTACHMENT_LIST + "//*[contains(concat(' ',normalize-space(@class),' '),' attach-item ')]"
+ATTACHMENT_DELETE_FIRST = (
+    "x:(" + ATTACHMENT_ITEMS.removeprefix("x:") + ")[1]"
+    "//i[contains(concat(' ',normalize-space(@class),' '),' icon-delete ')]"
+)
 UPLOAD_DIALOG = "c:.upload-dialog"
 UPLOAD_TYPE_SELECT = "x://*[contains(@class,'upload-dialog')]//*[contains(@class,'el-select--default')]"
 UPLOAD_TYPE_OPTIONS = (

@@ -176,6 +176,34 @@ class SiFillAddressInfoMixin:
             f"{section}{label}",
             key,
         )
+        if label == "地址":
+            # 富文本持有焦点的可能是内部节点，主动失焦以触发官网校验。
+            self.page.run_js("const active = document.activeElement; if (active) active.blur();")
+            name = f"{section}{label}"
+            error_selector = selectors.customer_info_selector(
+                section, label,
+                "*[contains(concat(' ',normalize-space(@class),' '),' el-form-item__error ')]",
+            )
+            # 清空产生的必填错误可能尚未消失，填写后的新错误也可能延迟出现。
+            # 给官网一秒更新窗口，每次重新定位，最终只采用窗口结束时的可见提示。
+            deadline = time.monotonic() + 1.0
+            while True:
+                error_element = self.dom._find(
+                    error_selector, f"{name}异常提示", required=False, timeout=0,
+                )
+                error = error_element.run_js(
+                    "const style = getComputedStyle(this);"
+                    "return style.display !== 'none'"
+                    " && style.visibility !== 'hidden'"
+                    " && this.getClientRects().length > 0"
+                    " ? this.innerText : '';"
+                ).strip() if error_element else ""
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.1, remaining))
+            if error:
+                raise FormValidationError(f"{name}官网提示：{error}")
 
     def _fill_address_input(
         self: "SnlwySiTask", section: str, label: str, key: str,

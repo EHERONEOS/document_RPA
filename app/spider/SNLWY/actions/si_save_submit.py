@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from DrissionPage.errors import BaseError
 
 from app.core.logging.logger import log
-from app.core.task.errors import ElementNotFoundError, ElementOperationError
+from app.core.task.errors import BusinessError, ElementNotFoundError, ElementOperationError
 from app.spider.SNLWY import selectors
 
 if TYPE_CHECKING:
@@ -125,6 +125,7 @@ class SiSaveSubmitMixin:
     def _wait_submit_result(self: "SnlwySiTask", timeout: float = 60) -> None:
         """等待官网提示，确认弹窗仍打开时最多点击三次。"""
         attempts = 0
+        fee_confirmed = False
         reason, probe = "未检测到提交确认弹窗", {}
         deadline = time.monotonic() + timeout
         retry_interval = 10
@@ -139,10 +140,14 @@ class SiSaveSubmitMixin:
                     const button = document.evaluate(arguments[0], document, null,
                         XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
                     const dialog = button?.closest('.el-message-box');
+                    const feeDialogVisible = Array.from(document.querySelectorAll(
+                        '.el-message-box.lading-check-cntr-confirm-box'
+                    )).some(visible);
                     return {
                         success: result?.success ?? false,
                         error: result ? [...result.errors].join('；') : '',
-                        dialog_visible: Boolean(dialog && visible(dialog) && visible(button))
+                        dialog_visible: Boolean(dialog && visible(dialog) && visible(button)),
+                        fee_dialog_visible: feeDialogVisible
                     };
                 """, confirm_xpath)
             except BaseError:
@@ -153,6 +158,19 @@ class SiSaveSubmitMixin:
                 raise ElementOperationError(f"官网提示：{status['error']}")
             if status['success']:
                 return
+            if attempts > 0 and status.get('fee_dialog_visible'):
+                if not self.continue_to_submit:
+                    raise BusinessError("提交出现弹窗确认是否继续提交")
+                if not fee_confirmed:
+                    self.dom.click(
+                        "x://div[contains(concat(' ',normalize-space(@class),' '),"
+                        "' lading-check-cntr-confirm-box ')]"
+                        "//button[normalize-space(.)='继续提交']",
+                        name="费用提示继续提交按钮",
+                    )
+                    fee_confirmed = True
+                time.sleep(0.2)
+                continue
             if attempts == 0 and status['dialog_visible']:
                 attempts = 1
                 reason, probe = self._click_submit_confirm(attempts)
