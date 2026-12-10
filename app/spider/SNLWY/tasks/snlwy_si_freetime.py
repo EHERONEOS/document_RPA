@@ -39,11 +39,11 @@ class SnlwySiFreeTimeTask(
         # with self._step("03 FREE TIME漏填检查"):
         #     self.raise_if_unfilled_fields("FREE TIME填单完成后")
 
-        # with self._step("04 FREE TIME提交"):
-        #     self.upload_record_files_on_failure = True
-        #     self.capture_business_screenshot("BEFORE_SUBMIT_IMG", "提交前")
-        #     self._submit_free_time()
-        #     self.capture_business_screenshot("AFTER_SUBMIT_IMG", "提交后")
+        with self._step("04 FREE TIME提交"):
+            self.upload_record_files_on_failure = True
+            self.capture_business_screenshot("BEFORE_SUBMIT_IMG", "提交前")
+            self._submit_free_time()
+            self.capture_business_screenshot("AFTER_SUBMIT_IMG", "提交后")
 
     def _validate_input(self) -> None:
         if not isinstance(self.content, dict):

@@ -140,7 +140,7 @@ class SiFillContainerCargoMixin:
                     break
             else:
                 raise ElementNotFoundError(f"{label}没有可切换的其他选项：{value}")
-        elif key != "totalAmountUnitName" and value in display:
+        elif key != "totalAmountUnitName" and value == display.strip():
             return
         self.dom.select_by_word(
             field_selector,
@@ -239,7 +239,7 @@ class SiFillContainerCargoMixin:
         self._verify_cargo_text(label, key, part=part, selector_type="value")
 
     def _verify_cargo_select(self: "SnlwySiTask", label: str, key: str) -> None:
-        """HS Code 精确比对编码，包装名称按展示文本包含匹配。"""
+        """HS Code 比对完整编码，包装名称比对完整展示文本。"""
         value = _text(self.content.get(key, "")).strip()
         if not value:
             self.mark_field_done(key)
@@ -248,7 +248,7 @@ class SiFillContainerCargoMixin:
             selectors.cargo_content_selector(label, _SELECT_DISPLAY),
             label,
         )
-        matches = _hs_option_matches(actual, value) if key == "totalHsCode" else value in actual
+        matches = _hs_option_matches(actual, value) if key == "totalHsCode" else value == actual.strip()
         if not matches:
             raise FormValidationError(f"{label}校验失败，实际值：{actual}，期望值：{value}")
         self.mark_field_done(key)
@@ -431,12 +431,10 @@ class SiFillContainerCargoMixin:
             return
         field_name = f"{name}{label}"
         field_selector = selectors.container_dialog_selector(label, _SELECT_INPUT)
+        display_selector = selectors.container_dialog_selector(label, _SELECT_DISPLAY)
         self._scroll_dialog_field(field_selector, field_name)
-        display = self.dom.get_text(
-            selectors.container_dialog_selector(label, _SELECT_DISPLAY),
-            field_name,
-        )
-        if value in display and "请选择" not in display:
+        display = self.dom.get_text(display_selector, field_name).strip()
+        if value == display and display != "请选择":
             return
         if not search:
             self.dom.select_by_word(
@@ -452,6 +450,9 @@ class SiFillContainerCargoMixin:
             self.dom.page.run_js("arguments[0].blur();", self.dom._find(field_selector, field_name))
             return
         self.dom._find(field_selector, field_name).input(Keys.ENTER)
+        actual = self.dom.get_text(display_selector, field_name).strip()
+        if actual != value:
+            raise FormValidationError(f"{field_name}校验失败，实际值：{actual}，期望值：{value}")
 
     def _click_exact_option(self: "SnlwySiTask", value: str) -> bool:
         for option in self.dom._find_eles(
@@ -534,18 +535,19 @@ class SiFillContainerCargoMixin:
             raise FormValidationError(f"{name}缺少箱号")
         cells = self._container_row_cells(container_no, name)
         number_cell = self._require_container_cell(cells, "箱号/铅封号", name)
-        if container_no not in number_cell:
+        actual_number, _, actual_seal = number_cell.partition("\n")
+        if container_no != actual_number.strip():
             raise FormValidationError(f"{name}箱号校验失败，实际值：{number_cell}，期望值：{container_no}")
         seal_no = _text(container.get("sealNo")).strip()
-        if seal_no and seal_no not in number_cell:
+        if seal_no and seal_no != actual_seal.strip():
             raise FormValidationError(f"{name}铅封号校验失败，实际值：{number_cell}，期望值：{seal_no}")
 
         type_value = _text(container.get("splitContainerType")).strip()
-        type_code = type_value.split("-", 1)[0]
+        type_code = type_value.split("-", 1)[0].strip()
         size = _text(container.get("containerSize")).strip()
         expected_type = f"{size}{type_code}"
-        actual_type = self._require_container_cell(cells, "尺寸箱型", name).replace(" ", "")
-        if expected_type and expected_type not in actual_type:
+        actual_type = "".join(self._require_container_cell(cells, "尺寸箱型", name).split())
+        if expected_type and expected_type != actual_type:
             raise FormValidationError(
                 f"{name}尺寸箱型校验失败，实际值：{actual_type}，期望值：{expected_type}"
             )

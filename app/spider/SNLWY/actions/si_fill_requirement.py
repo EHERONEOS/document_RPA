@@ -354,8 +354,13 @@ class SiFillRequirementMixin:
             raise BusinessError(f"第{index + 1}个附件缺少文件名")
         if not file_type:
             raise BusinessError(f"第{index + 1}个附件缺少附件类型")
-        shown = _cell_text(self.dom.get_text(selectors.ATTACHMENT_LIST, "附件列表"))
-        if display_filename in shown and file_type in shown:
+        # 类型和文件名必须出现在同一个附件项，类型比对独立的完整文本。
+        type_literal = selectors.free_time_xpath_literal(file_type)
+        matching_items = self.dom._find_eles(
+            f"{selectors.ATTACHMENT_ITEMS}[.//*[normalize-space(.)={type_literal}]]",
+            "同类型附件", required=False, timeout=0,
+        )
+        if any(display_filename in _cell_text(attachment.text) for attachment in matching_items):
             self._mark_attachment_done(index)
             return
         local_path = self._download_cloud_file(item, filename)

@@ -459,7 +459,7 @@ class SiFillAddressInfoMixin:
                 selectors.customer_info_selector(section, label, _SELECT_DISPLAY),
                 name=name,
             )
-            if str(value) not in actual:
+            if str(value).strip() != actual.strip():
                 raise FormValidationError(f"{name}校验失败，实际值：{actual}，期望值：{value}")
         self.mark_field_done(key)
         if label == "国家及地区":
