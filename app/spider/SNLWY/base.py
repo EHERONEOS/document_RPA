@@ -6,6 +6,7 @@ import traceback
 
 from app.core.task.base_task import BaseRpaTask
 from app.core.task.context import TaskContext
+from app.core.task.errors import ElementOperationError
 from app.spider.SNLWY import selectors
 from app.spider.SNLWY.actions.login import LoginMixin
 from app.spider.common.field_verify import FieldVerificationMixin
@@ -24,6 +25,38 @@ class SnlwyBase(FieldVerificationMixin, LoginMixin, BaseRpaTask):
         super().__init__(context, **kwargs)
         account_identity = self.website_info.get("websiteAccount")
         self.session_redis_key = f"session:snlwy_{account_identity or 'default'}"
+
+    def login(self) -> None:
+        """接管浏览器后先取消遗留保函弹窗，再跳转首页校验登录。"""
+        self._cancel_loi_upload_dialog()
+        super().login()
+
+    def _cancel_loi_upload_dialog(self) -> None:
+        """仅取消可见的保函上传弹窗，避免遗留遮罩影响 SI 和 SI_LOI。"""
+        def visible_dialogs():
+            return [dialog for dialog in self.dom._find_eles(
+                selectors.LOI_DIALOG, "遗留保函上传弹窗", required=False, timeout=0,
+            ) if dialog.run_js("""
+                const overlay = this.closest('.el-overlay') || this;
+                return getComputedStyle(overlay).display !== 'none'
+                    && getComputedStyle(overlay).visibility !== 'hidden'
+                    && this.getClientRects().length > 0;
+            """)]
+
+        dialogs = visible_dialogs()
+        if not dialogs:
+            return
+        for dialog in dialogs:
+            button = dialog.ele(selectors.LOI_DIALOG_CANCEL, timeout=1)
+            if not button:
+                raise ElementOperationError("保函上传弹窗未找到取消按钮")
+            button.click()
+        deadline = time.monotonic() + 5
+        while visible_dialogs():
+            if time.monotonic() >= deadline:
+                raise ElementOperationError("取消保函上传弹窗后，弹窗仍未关闭")
+            time.sleep(0.1)
+        self.logger.info("[SNLWY] 已取消遗留保函上传弹窗")
 
     @contextmanager
     def _step(self, name: str):

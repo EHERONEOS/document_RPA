@@ -189,6 +189,7 @@ class BaseRpaTask:
                     executeRecordFiles=execute_record_files,
                     remark=remark,
                     attachments=attachments or None,
+                    business_code=self.context.business_code,
                 )
                 try:
                     self.publisher.publish_result(result)

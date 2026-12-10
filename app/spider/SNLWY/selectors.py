@@ -2,6 +2,7 @@
 
 LOGIN_URL = "https://ibs.sinolines.com/#/login"
 INDEX_URL = "https://ibs.sinolines.com/#/search-service/quick-search"
+FREE_TIME_URL = "https://ibs.sinolines.com/#/equipment-control/late-fee"
 INDEX_API_URL = "https://ibs.sinolines.com/admin-api/system/fileManage/page"
 
 LOGIN_API_URL = "http://115.236.42.234:42000/interface/api/mscgw/login"
@@ -310,4 +311,69 @@ SAVE_BUTTON = "x://button[normalize-space()='存为草稿']"
 SUBMIT_BUTTON = "x://button[normalize-space()='提交']"
 SUBMIT_CONFIRM_BUTTON = "x://div[contains(@class,'el-message-box')][.//*[contains(text(),'是否提交')]]//button[.//span[normalize-space()='确定']]"
 ATTACH_BUTTON = "x://button[normalize-space()='预览件']"
+
+# FREE TIME查询结果与底部待提交区共用虚拟表格，必须限定区域。
+FREE_TIME_QUERY = "x://div[contains(@class,'late-fee-query')]"
+FREE_TIME_MODE = FREE_TIME_QUERY + "//*[contains(@class,'query-mode')]"
+FREE_TIME_BL = FREE_TIME_QUERY + "//*[contains(@class,'query-identity')]//input"
+FREE_TIME_BL_NOTICES = "c:.el-message--warning, .el-message--error"
+FREE_TIME_PORT = FREE_TIME_QUERY + "//*[contains(@class,'query-port') and contains(@class,'el-select')]"
+FREE_TIME_TYPES = FREE_TIME_QUERY + "//*[contains(@class,'query-types')]"
+FREE_TIME_SEARCH = FREE_TIME_QUERY + "//button[normalize-space()='查询']"
+FREE_TIME_ADD = "x://button[normalize-space()='添加申请']"
+FREE_TIME_DRAFT = "x://aside[@aria-label='待提交申请']"
+FREE_TIME_SUBMIT = FREE_TIME_DRAFT + "//button[normalize-space()='提交']"
+FREE_TIME_RESULTS = "x://div[@role='grid'][not(ancestor::aside)]"
+FREE_TIME_DRAFT_GRID = FREE_TIME_DRAFT + "//div[@role='grid']"
+
+
+def free_time_xpath_literal(value: str) -> str:
+    """行ID含下发提单号，兼容单引号和双引号。"""
+    if "'" not in value:
+        return f"'{value}'"
+    return 'concat(' + ',"\'",'.join(f"'{part}'" for part in value.split("'")) + ')'
+
+
+def free_time_row_selector(row_id: str, *, draft: bool = False) -> str:
+    root = FREE_TIME_DRAFT_GRID if draft else FREE_TIME_RESULTS
+    return root + f"//div[@data-row-id={free_time_xpath_literal(row_id)}]"
+
+
+def free_time_cell_selector(row: str, column: int, part: str) -> str:
+    return row + f"//*[@role='gridcell' and @aria-colindex='{column}']//{part}"
+
+
+# 签单及打印 / 保函上传。操作菜单可能通过 Teleport 挂到 body。
+SIGN_PRINT_URL = "https://ibs.sinolines.com/#/export/sign-print"
+SIGN_PRINT_LIST_API = "https://ibs.sinolines.com/admin-api/system/sign/pageNew"
+LOI_SEARCH_TYPE = "x://input[@id='query-field-NOFilterType']/ancestor::*[contains(@class,'el-select__wrapper')][1]"
+LOI_SEARCH_INPUT = "c:#query-field-NOFilterValue"
+LOI_SEARCH_BUTTON = "c:.base-query__actions button.base-query__search-btn"
+LOI_ALL_TAB = "c:#tab-ALL"
+LOI_DIALOG = "c:.guarantee-upload-dialog"
+LOI_DIALOG_CANCEL = "x:.//footer//button[normalize-space(.)='取消']"
+LOI_DIALOG_CONFIRM = "x://div[contains(@class,'guarantee-upload-dialog')]//footer//button[normalize-space(.)='确定']"
+LOI_TYPE_INPUT = "c:.guarantee-upload-dialog .guarantee-upload__type-select input[role=combobox]"
+LOI_TYPE_SELECT = "c:.guarantee-upload-dialog .guarantee-upload__type-select .el-select__wrapper"
+LOI_DIALOG_TITLE = "c:.guarantee-upload-dialog .cmc-dialog__title"
+LOI_UPLOAD_ACTION = (
+    "*[normalize-space()='上传保函' and not(*[normalize-space()='上传保函'])]"
+    "[not(ancestor-or-self::*[@disabled or @aria-disabled='true' or contains(@class,'disabled')])]"
+)
+
+
+def loi_row_selector(bl_no: str) -> str:
+    return (
+        "x://div[contains(concat(' ',normalize-space(@class),' '),' cmg-grid__center-cells-row ')]"
+        f"[.//*[@data-full={free_time_xpath_literal(bl_no)}]]"
+    )
+
+
+def loi_group_selector(file_type: str) -> str:
+    return (
+        "x://div[contains(concat(' ',normalize-space(@class),' '),' guarantee-upload-dialog ')]"
+        "//div[contains(concat(' ',normalize-space(@class),' '),' guarantee-upload__group ')]"
+        "[.//*[contains(@class,'guarantee-upload__group-name')]"
+        f"/span[1][normalize-space()={free_time_xpath_literal(file_type)}]]"
+    )
 

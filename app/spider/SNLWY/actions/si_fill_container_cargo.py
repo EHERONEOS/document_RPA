@@ -21,6 +21,7 @@ _INPUT_PART = "*[contains(@class,'el-input__inner')]"
 _SELECT_INPUT = "*[contains(@class,'el-select__input')]"
 _SELECT_DISPLAY = "*[contains(@class,'el-select')]"
 _VALUE_INPUT_MARKERS = ("el-input__inner", "el-textarea__inner")
+_CONTAINER_TYPE_LABELS = {"HC": "HC-高箱", "RF": "RF-冷冻"}
 
 
 def _text(value) -> str:
@@ -51,7 +52,7 @@ def _same_amount(expected: str, actual: str) -> bool:
 
 
 def _hs_option_matches(option_text: str, value: str) -> bool:
-    """HS Code 选项是「编码 (说明)」，下发值只比对编码。"""
+    """HS Code 展示可能带说明，编码必须与下发值完全一致。"""
     text = option_text.strip()
     if text == value:
         return True
@@ -112,7 +113,7 @@ class SiFillContainerCargoMixin:
         self: "SnlwySiTask", label: str, key: str,
         *, options: str = selectors.COUNTRY_OPTIONS, hs_code: bool = False,
     ) -> None:
-        """包装名称相同时先切换其他选项，触发包装代码联动。"""
+        """HS Code 按编码精确比对，包装名称相同时触发包装代码联动。"""
         value = _text(self.content.get(key, "")).strip()
         if not value:
             return
@@ -120,6 +121,11 @@ class SiFillContainerCargoMixin:
             selectors.cargo_content_selector(label, _SELECT_DISPLAY),
             label,
         )
+        if hs_code:
+            if not _hs_option_matches(display, value):
+                self._select_hs_code(label, value)
+            return
+
         field_selector = selectors.cargo_content_selector(label, _SELECT_INPUT)
         if key == "totalAmountUnitName" and value == display.strip():
             # 初始化可能只有包装名称，重复点击同名选项不会触发 change。
@@ -136,9 +142,6 @@ class SiFillContainerCargoMixin:
                 raise ElementNotFoundError(f"{label}没有可切换的其他选项：{value}")
         elif key != "totalAmountUnitName" and value in display:
             return
-        if hs_code:
-            self._select_hs_code(label, value)
-            return
         self.dom.select_by_word(
             field_selector,
             value,
@@ -152,7 +155,9 @@ class SiFillContainerCargoMixin:
         self.dom.input_text(field_selector, value, name=label, blur=False)
         time.sleep(1)
         matched = None
-        for option in self.dom._find_eles(selectors.HS_CODE_OPTIONS, name=f"{label}选项"):
+        for option in self.dom._find_eles(
+            selectors.HS_CODE_OPTIONS, name=f"{label}选项", required=False,
+        ):
             if _hs_option_matches(str(getattr(option, "text", "") or ""), value):
                 matched = option
                 break
@@ -234,7 +239,7 @@ class SiFillContainerCargoMixin:
         self._verify_cargo_text(label, key, part=part, selector_type="value")
 
     def _verify_cargo_select(self: "SnlwySiTask", label: str, key: str) -> None:
-        """下拉展示文本包含下发值即通过，和收发通国家及地区一致。"""
+        """HS Code 精确比对编码，包装名称按展示文本包含匹配。"""
         value = _text(self.content.get(key, "")).strip()
         if not value:
             self.mark_field_done(key)
@@ -243,7 +248,8 @@ class SiFillContainerCargoMixin:
             selectors.cargo_content_selector(label, _SELECT_DISPLAY),
             label,
         )
-        if value not in actual:
+        matches = _hs_option_matches(actual, value) if key == "totalHsCode" else value in actual
+        if not matches:
             raise FormValidationError(f"{label}校验失败，实际值：{actual}，期望值：{value}")
         self.mark_field_done(key)
 
@@ -334,9 +340,8 @@ class SiFillContainerCargoMixin:
 
         # 1. 箱号和箱型：箱号标签带星号，可搜索下拉先输入再选同名选项。
         self._fill_dialog_select(container, name, "箱号*", "containerNo", search=True)
+        self._verify_container_autofill(container, name)
         self._fill_dialog_select(container, name, "箱经营人", "soc")
-        self._fill_dialog_select(container, name, "尺寸", "containerSize", search=True)
-        self._fill_dialog_select(container, name, "箱型", "splitContainerType", search=True)
 
         # 2. 铅封号、件数、重量和体积。
         self._fill_dialog_input(container, name, "铅封号", "sealNo")
@@ -369,6 +374,35 @@ class SiFillContainerCargoMixin:
         self._fill_dialog_input(container, name, "VGM箱总重", "weight")
         self._fill_dialog_input(container, name, "称重地点", "weightingPlace")
         self._fill_dialog_input(container, name, "签名验证", "signature")
+
+    def _verify_container_autofill(self: "SnlwySiTask", container: dict, name: str) -> None:
+        """选择箱号后校验官网回填值，禁止用下发值覆盖尺寸和箱型。"""
+        container_no = _text(container.get("containerNo")).strip()
+        for _ in range(10):
+            size = self.dom.get_text(
+                selectors.container_dialog_selector("尺寸", _SELECT_DISPLAY), f"{name}尺寸",
+            ).strip()
+            kind = self.dom.get_text(
+                selectors.container_dialog_selector("箱型", _SELECT_DISPLAY), f"{name}箱型",
+            ).strip()
+            if size and kind and "请选择" not in size and "请选择" not in kind:
+                break
+            time.sleep(0.3)
+        else:
+            raise FormValidationError(f"箱号{container_no} 官网尺寸或箱型未回填，停止添加")
+
+        expected_size = _text(container.get("containerSize")).strip()
+        expected_kind = _text(container.get("splitContainerType")).strip()
+        # 官网可能只展示 HC，下发值可能附带中文说明（HC-高箱）。
+        actual_code = kind.split("-", 1)[0].strip()
+        expected_code = expected_kind.split("-", 1)[0].strip()
+        if size != expected_size or actual_code != expected_code:
+            # 仅代码展示时补充已知说明；完整名称及未知箱型保留原文。
+            kind_label = _CONTAINER_TYPE_LABELS.get(kind, kind)
+            raise FormValidationError(
+                f"箱号{container_no} 箱型尺寸 与官网不一致 "
+                f"官网为{size}*{kind_label} 下发值为{expected_size}*{expected_kind}"
+            )
 
     def _fill_dialog_input(
         self: "SnlwySiTask", container: dict, name: str, label: str, key: str,

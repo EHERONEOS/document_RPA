@@ -254,7 +254,7 @@ class DomHelper:
         return True
 
     def select_by_word(self, locator, value, child_locator, clear_locator=None, name=None, required=True,timeout=5, ignore_space=False):
-        """非原生select下拉选择 通过文本匹配。
+        """按文本选择非原生下拉选项，最多查找 3 次，每次重试前等待 1 秒。
 
         ignore_space 为 True 时，下发值和选项都去掉全部空白后再比较。
         用于「B 正本提单」这类中间带空格、页面却把代码和名称拆开展示的选项。
@@ -273,16 +273,18 @@ class DomHelper:
         expected = match_text(value)
         element.click()
         if clear_locator:
-            self.click(clear_locator, name="清除",required=False)
-        # time.sleep(1)
-        options = self.page.eles(child_locator, timeout=timeout)
-        for option in options:
-            if match_text(getattr(option, "text", "")) != expected:
-                continue
-            option.click()
-            log(f"选择{name}: {_value_text(value)}")
-            self.page.run_js("arguments[0].blur();", element)
-            return True
+            self.click(clear_locator, name="清除", required=False)
+        for attempt in range(3):
+            if attempt > 0:
+                time.sleep(1)
+            options = self.page.eles(child_locator, timeout=timeout)
+            for option in options:
+                if match_text(getattr(option, "text", "")) != expected:
+                    continue
+                option.click()
+                log(f"选择{name}: {_value_text(value)}")
+                self.page.run_js("arguments[0].blur();", element)
+                return True
 
         if required:
             raise ElementNotFoundError(f"{name}选项不存在：{value}")

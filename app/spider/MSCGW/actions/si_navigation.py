@@ -141,16 +141,23 @@ class SiNavigationMixin:
             return True
         element.click()
 
+        # 先输入前三个字符，让页面初始化搜索校验，再追加第四个字符触发查询。
+        if len(target_text) > 3:
+            element.input(target_text[:3], clear=True)
+
         search_keywords = []
         search_length = min(4, len(target_text))
-        for _ in range(6):
+        for attempt in range(6):
             search_keyword = target_text[:search_length]
             search_keywords.append(search_keyword)
             self.logger.info(f"搜索并选择{name}，搜索关键词：{search_keyword}")
+            append_fourth_character = attempt == 0 and len(target_text) > 3
             self.http.wait_api_finished(
                 url=url,
                 method=("POST",),
-                trigger=lambda keyword=search_keyword: element.input(keyword, clear=True),
+                trigger=lambda keyword=search_keyword, append=append_fourth_character: element.input(
+                    keyword[3:] if append else keyword, clear=not append
+                ),
                 request_params={"operationName": operationName},
                 timeout=20,
                 required=False,

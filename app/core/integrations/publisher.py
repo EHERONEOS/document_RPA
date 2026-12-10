@@ -41,6 +41,14 @@ class ResultPublisher:
             "executeRecordFiles": result.executeRecordFiles,
         }
 
+        record_type = {
+            "FREETIME": "MONITOR_FREETIME",
+            "SI_FREETIME": "MONITOR_FREETIME",
+            "SI_LOI": "LOI_SUBMIT",
+        }.get(result.business_code)
+        if record_type:
+            payload["recordType"] = record_type
+
         if result.content:
             payload["content"] = result.content
         if result.attachments:

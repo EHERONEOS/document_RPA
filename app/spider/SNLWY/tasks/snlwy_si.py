@@ -36,7 +36,7 @@ class SnlwySiTask(
         super().__init__(context)
         self.content = context.content or {}
         self.remain_content = context.remain_content or {}
-        self.continue_to_submit = False
+        self.continue_to_submit = False # 是否继续提交
 
     def execute_business(self) -> None:
         """从上到下展示完整填单流程；每个区块填写后立即校验。"""
@@ -79,14 +79,17 @@ class SnlwySiTask(
         with self._step("10 接收通知邮箱"):
             self._fill_notification_emails()
 
-        with self._step("11 漏填检查与填单截图"):
-            self.raise_if_unfilled_fields()
+        with self._step("11 截单提交前漏填检查"):
+            self.raise_if_unfilled_fields(
+                "截单提交前",
+                ignore_fields=["freeTimeApplication", "freeTimeContainers"],
+            )
 
-        # with self._step("12 保存提交"):
-        #     self.upload_record_files_on_failure = True
-        #     self.capture_business_screenshot("BEFORE_SUBMIT_IMG", "提交前")
-        #     self.save_submit()
-        #     self.capture_business_screenshot("AFTER_SUBMIT_IMG", "提交后")
+        with self._step("12 保存提交"):
+            self.upload_record_files_on_failure = True
+            self.capture_business_screenshot("BEFORE_SUBMIT_IMG", "提交前")
+            self.save_submit()
+            self.capture_business_screenshot("AFTER_SUBMIT_IMG", "提交后")
 
     def _validate_input(self) -> None:
         """在操作页面前检查关键数据，避免填到一半才发现结构错误。"""

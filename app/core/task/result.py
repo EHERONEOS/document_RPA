@@ -15,6 +15,7 @@ class TaskResult:
     remark: str = ""
     attachments: list[dict[str, Any]] | None = None
     content: str = ""
+    business_code: str = ""
 
     def to_payload(self):
         """转换为结果回传 payload。"""

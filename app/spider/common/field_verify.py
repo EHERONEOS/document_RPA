@@ -233,9 +233,9 @@ class FieldVerificationMixin:
         if path:
             yield self._format_field_path(path)
 
-    def raise_if_unfilled_fields(self, stage="填单流程"):
-        """检查嵌套 remain_content 中尚未处理的字段。"""
-        ignored_fields = set(self.ignored_unfilled_fields or [])
+    def raise_if_unfilled_fields(self, stage="填单流程", *, ignore_fields=()):
+        """检查剩余字段；ignore_fields仅对本次检查忽略指定的顶层字段。"""
+        ignored_fields = set(self.ignored_unfilled_fields or []) | set(ignore_fields)
         unfilled_fields = [
             field_name
             for field_name in self._iter_unfilled_fields(self.context.remain_content)
