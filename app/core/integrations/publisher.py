@@ -42,7 +42,6 @@ class ResultPublisher:
         }
 
         record_type = {
-            "FREETIME": "MONITOR_FREETIME",
             "SI_FREETIME": "MONITOR_FREETIME",
             "SI_LOI": "LOI_SUBMIT",
         }.get(result.business_code)

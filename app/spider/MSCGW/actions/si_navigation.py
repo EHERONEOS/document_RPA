@@ -103,7 +103,7 @@ class SiNavigationMixin:
         for _ in range(60):
             url = str(getattr(self.page, "url", "") or "")
             if selectors.FREE_FORM_ESI_URL in url:
-                self.dom._find("css:#documents", timeout=20, name="等待填单页面加载")
+                self.dom._find("css:#documents", timeout=60, name="等待填单页面加载")
                 return
             time.sleep(1)
         raise BusinessError("MSC 未在 60 秒内跳转至 填单页面")
@@ -113,7 +113,7 @@ class SiNavigationMixin:
         for _ in range(60):
             url = str(getattr(self.page, "url", "") or "")
             if selectors.SHIPPING_INSTRUCTIONS_URL in url:
-                self.dom._find("css:#documents", timeout=20, name="等待填单页面加载")
+                self.dom._find("css:#documents", timeout=60, name="等待填单页面加载")
                 return
             time.sleep(1)
         raise BusinessError("MSC 未在 60 秒内跳转至 填单页面")

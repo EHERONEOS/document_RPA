@@ -33,7 +33,7 @@ class SiSaveSubmitMixin:
             if not is_save_success:
                 raise BusinessError("等待保存成功消息60s失败 拆并单保存失败")
             self.logger.success(f"截单保存成功")
-            self.si_shadow.click(selectors.SAVE_SUCCESS_OK, name="保存成功确认按钮")
+            self.si_shadow.click(selectors.SAVE_SUCCESS_OK, name="保存成功确认按钮",by_js=True)
             self.page.wait.doc_loaded()
             self.si_shadow = self.dom.get_shadow_root(selectors.FREE_ESI_SHADOW, timeout=20)
             preview_clicked = False
@@ -96,7 +96,7 @@ class SiSaveSubmitMixin:
         )
         if not is_save_success:
             raise BusinessError("等待保存成功消息60s失败 截单保存失败")
-        self.si_shadow.click(selectors.SAVE_SUCCESS_OK, name="保存成功确认按钮")
+        self.si_shadow.click(selectors.SAVE_SUCCESS_OK, name="保存成功确认按钮", by_js=True)
         self.page.wait.doc_loaded()
         self.si_shadow = self.dom.get_shadow_root(selectors.SI_SHADOW, timeout=20)
         for _ in range(120):

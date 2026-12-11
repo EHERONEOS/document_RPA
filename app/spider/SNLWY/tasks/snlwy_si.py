@@ -82,7 +82,7 @@ class SnlwySiTask(
         with self._step("11 截单提交前漏填检查"):
             self.raise_if_unfilled_fields(
                 "截单提交前",
-                ignore_fields=["freeTimeApplication", "freeTimeContainers"],
+                ignore_fields=["freeTimeApplication", "freeTimeContainers","logFileList"],
             )
 
         with self._step("12 保存提交"):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from DrissionPage.errors import BaseError
+
 from app.core.task.context import TaskContext
 from app.core.task.errors import BusinessError, FormValidationError
 from app.spider.SNLWY.base import SnlwyBase
@@ -29,7 +31,7 @@ class SnlwySiLoiTask(
         self.remain_content = context.remain_content or {}
 
     def execute_business(self) -> None:
-        """查询提单后按类型填单，数量核验通过后点击弹窗确定。"""
+        """查询提单后按类型填单，核验数量并确认上传结果。"""
         with self._step("01 检查保函下发数据"):
             bl_no, groups = self._validate_loi_input()
 
@@ -48,12 +50,58 @@ class SnlwySiLoiTask(
                 count = self._loi_attachment_count(file_type)
                 if count != len(files):
                     raise FormValidationError(f"{file_type}文件数量校验失败，实际{count}个，期望{len(files)}个")
-        with self._step("04 FREE TIME提交"):
+        with self._step("06 保函上传提交"):
             self.upload_record_files_on_failure = True
             self.capture_business_screenshot("BEFORE_SUBMIT_IMG", "提交前")
-            raise BusinessError("试单等待RPA确认")
-            self.dom.click(selectors.LOI_DIALOG_CONFIRM, "保函上传确定")
+            self._submit_loi()
             self.capture_business_screenshot("AFTER_SUBMIT_IMG", "提交后")
+
+    def _submit_loi(self) -> None:
+        """点击确定并等待本次提交的文件上传成功提示。"""
+        self.page.run_js("""
+            const selector = '.el-message--success, .el-message--error';
+            const previous = new WeakSet(document.querySelectorAll(selector));
+            const result = {success: false, errors: new Set()};
+            const observer = new MutationObserver(() => {
+                for (const message of document.querySelectorAll(selector)) {
+                    if (previous.has(message)) continue;
+                    const text = (message.innerText || message.textContent || '').trim();
+                    if (!text) continue;
+                    if (message.matches('.el-message--error')) result.errors.add(text);
+                    if (message.matches('.el-message--success') && text === '文件上传成功') {
+                        result.success = true;
+                    }
+                }
+            });
+            observer.observe(document.documentElement, {
+                childList: true, subtree: true, characterData: true,
+                attributes: true, attributeFilter: ['class']
+            });
+            window.__snlwyLoiSubmit = {result, observer};
+        """)
+        try:
+            self.dom.click(selectors.LOI_DIALOG_CONFIRM, "保函上传确定")
+
+            def submitted():
+                status = self.page.run_js("""
+                    const result = window.__snlwyLoiSubmit?.result;
+                    return {success: result?.success ?? false,
+                            error: result ? [...result.errors].join('；') : ''};
+                """)
+                if status["error"]:
+                    raise BusinessError(f"保函上传失败，官网提示：{status['error']}")
+                return status["success"]
+
+            self._wait_loi(submitted, "保函上传提交后未检测到“文件上传成功”提示", timeout=60)
+        finally:
+            try:
+                self.page.run_js("""
+                    window.__snlwyLoiSubmit?.observer.disconnect();
+                    delete window.__snlwyLoiSubmit;
+                """)
+            except BaseError:
+                # 页面跳转后，监听器随原文档销毁。
+                pass
 
 
 def snlwy_si_loi(context):
