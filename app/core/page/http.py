@@ -8,7 +8,7 @@ from app.core.logging.logger import log
 from DrissionPage import ChromiumPage
 from DrissionPage._pages.chromium_base import ChromiumBase
 
-from app.core.task.errors import ElementNotFoundError
+from app.core.task.errors import ElementNotFoundError, LoginNetworkError
 
 
 
@@ -62,6 +62,7 @@ class HttpHelper:
         required: bool = True,
         request_params: dict[str, Any] | None = None,
         name: str | None = None,
+        diagnose_network: bool = False,
     ) -> dict[str, Any] | None:
         """监听接口并在触发动作后返回符合请求参数的监听结果。"""
         if not hasattr(self.page, "listen"):
@@ -80,12 +81,16 @@ class HttpHelper:
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
+                    if diagnose_network:
+                        raise LoginNetworkError(f"{display_name}：等待接口响应超时（{timeout}s）")
                     if required:
                         raise ElementNotFoundError(f"监听接口超时：{display_name}")
                     return None
 
                 packet = listener.wait(timeout=remaining)
                 if packet is False:
+                    if diagnose_network:
+                        raise LoginNetworkError(f"{display_name}：等待接口响应超时（{timeout}s）")
                     if required:
                         raise ElementNotFoundError(f"监听接口超时：{display_name}")
                     return None
@@ -95,15 +100,35 @@ class HttpHelper:
 
                 log(f"监听到接口响应：{display_name}")
                 if packet.is_failed:
+                    if diagnose_network:
+                        info = packet.fail_info
+                        reason = getattr(info, "errorText", None) or "未知网络错误"
+                        if (getattr(info, "canceled", False)
+                                or getattr(info, "blockedReason", None)
+                                or getattr(info, "corsErrorStatus", None)):
+                            raise ElementNotFoundError(f"{display_name}：请求被取消或阻止，{reason}")
+                        raise LoginNetworkError(f"{display_name}：请求加载失败，{reason}")
                     if required:
                         raise ElementNotFoundError(f"监听接口失败：{display_name}")
                     return None
-                return {
+                status = getattr(packet.response, "status", None) if diagnose_network else None
+                if status in (502, 503, 504):
+                    raise LoginNetworkError(f"{display_name}：HTTP {status}，网关或上游服务异常")
+                result = {
                     "response": packet.response.body,
                     "postData": packet.request.postData,
                     "params": packet.request.params,
                 }
+                if diagnose_network:
+                    result["http_status"] = status
+                return result
+        except (ConnectionError, TimeoutError) as exc:
+            if diagnose_network:
+                raise LoginNetworkError(f"{display_name}：连接失败或超时（{type(exc).__name__}）") from exc
+            raise
         except RuntimeError as e:
+            if diagnose_network:
+                raise
             if required:
                 raise ElementNotFoundError(e)
             return None

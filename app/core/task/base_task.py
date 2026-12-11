@@ -121,20 +121,7 @@ class BaseRpaTask:
                 self.notifier.notify_processing(self.context)
             # 获取浏览器端口并获取初始化页面
             self.page = self.browser_manager.start(self.context, self)
-            # 初始化dom助手
-            self.dom = DomHelper(
-                self.page,
-                download_dir=self.browser_manager.settings.download_dir,
-                queue_name=self.context.queue_name,
-                rpa_message_id=self.context.rpa_message_id,
-            )
-            # 初始化http助手
-            self.http = HttpHelper(self.page)
-            # 初始化截图助手
-            self.screenshot = Screenshot(
-                self.page,
-                expand_root_selector=self.screenshot_expand_root_selector,
-            )
+            self._bind_page_helpers(self.page)
             # 执行登录 登录完成后释放登录锁
             login_success = False
             try:
@@ -201,6 +188,24 @@ class BaseRpaTask:
                     raise ResultPublishError("任务结果回传失败") from exc
             self.logger.info("任务结束，保留浏览器进程以便后续接管")
             return success
+
+    def _bind_page_helpers(self, page):
+        """启动或恢复浏览器后，统一将页面助手绑定到当前页面。"""
+        self.page = page
+        # 初始化dom助手
+        self.dom = DomHelper(
+            self.page,
+            download_dir=self.browser_manager.settings.download_dir,
+            queue_name=self.context.queue_name,
+            rpa_message_id=self.context.rpa_message_id,
+        )
+        # 初始化http助手
+        self.http = HttpHelper(self.page)
+        # 初始化截图助手
+        self.screenshot = Screenshot(
+            self.page,
+            expand_root_selector=self.screenshot_expand_root_selector,
+        )
 
     def _try_start_recording(self):
         """尽力启动录屏，失败时不影响业务执行。"""

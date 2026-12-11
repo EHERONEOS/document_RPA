@@ -6,7 +6,7 @@ import time
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from app.core.task.errors import LoginError
+from app.core.task.errors import LoginError, LoginNetworkError
 from app.spider.SNLWY import selectors
 
 if TYPE_CHECKING:
@@ -24,6 +24,39 @@ class LoginMixin:
 
 
     def login(self: "SnlwyBase") -> None:
+        """仅恢复登录校验网络异常；同一消息最多重建一次浏览器。"""
+        try:
+            self._login_once()
+            return
+        except LoginNetworkError as exc:
+            first_reason = str(exc)
+        self.logger.info(f"SNLWY 登录校验网络异常，关闭当前浏览器并重新获取代理，自动恢复1次：{first_reason}")
+        try:
+            self._recover_login_browser()
+            self._login_once()
+        except Exception as exc:
+            # 即使恢复后变为账号或启动错误，也明确给出恢复次数及最终原因。
+            raise LoginNetworkError(
+                f"SNLWY 登录校验网络异常，自动恢复1次后仍失败；"
+                f"首次原因：{first_reason}；本次原因：{exc}"
+            ) from exc
+        self.logger.info("SNLWY 登录校验网络异常自动恢复成功")
+
+    def _recover_login_browser(self: "SnlwyBase") -> None:
+        """保持当前租约和登录锁，仅重建该任务浏览器及其页面助手。"""
+        self._booking_initialized = False
+        # 关闭后若代理获取失败，不允许错误截图继续使用旧页面句柄。
+        self.page = self.dom = self.http = self.screenshot = None
+        try:
+            page = self.browser_manager.restart_with_new_proxy(self.context, self)
+        except Exception:
+            # 新浏览器首页探测失败时，仍可在任务结束时截取新页面的故障现场。
+            if self.browser_manager.page is not None:
+                self._bind_page_helpers(self.browser_manager.page)
+            raise
+        self._bind_page_helpers(page)
+
+    def _login_once(self: "SnlwyBase") -> None:
         """优先复用会话，必要时只由一个任务提交账号凭据。"""
         self._open_home_page()
         if self._wait_until_login_settled():
@@ -76,6 +109,8 @@ class LoginMixin:
             self.dom.click(selectors.LOGIN_SUBMIT, "点击登录按钮")
             self._wait_for_login_success()
             return
+        except LoginNetworkError:
+            raise
         except Exception as exc:
             # 当前没有其他登录回退路径，失败必须上抛，不能继续填写业务页面。
             raise LoginError(f"SNLWY 浏览器登录失败：{exc}") from exc
@@ -160,10 +195,14 @@ class LoginMixin:
             name="登录会话校验（订舱列表）",
             timeout=self.login_wait_seconds,
             required=False,
+            diagnose_network=True,
         )
+        if result is None:
+            raise LoginNetworkError("SNLWY 无法验证登录会话：订舱列表接口未收到响应或已超时")
         body = result.get("response") if isinstance(result, dict) else None
         code = body.get("code") if isinstance(body, dict) else None
-        if code in (401, "401") or self._is_login_url(self._page_url()):
+        status = result.get("http_status") if isinstance(result, dict) else None
+        if status == 401 or code in (401, "401") or self._is_login_url(self._page_url()):
             self.logger.info("SNLWY 服务端拒绝当前会话，需重新登录")
             return False
         if code != 0:

@@ -1,4 +1,5 @@
 from pathlib import Path
+import time
 
 from app.core.browser.launcher import enable_detached_chromium_launch
 from app.core.browser.session_lock import build_browser_profile_name
@@ -52,7 +53,7 @@ class BrowserManager:
             wait_page_load=bool(getattr(task, "wait_page_load", False)),
         )
 
-    def start(self, context, task):
+    def start(self, context, task, *, require_new_proxy=False):
         """启动或接管 DrissionPage 并返回页面对象。"""
         options = self.build_options(context, task)
         Path(options.user_data_path).mkdir(parents=True, exist_ok=True)
@@ -69,6 +70,8 @@ class BrowserManager:
                 co.set_argument(argument)
             # 已有进程保留其原代理配置；只在需要启动新进程时获取代理。
             reuse_browser = not BrowserPortRegistry._is_port_available(options.port)
+            if require_new_proxy and reuse_browser:
+                raise BrowserStartError("旧浏览器端口尚未释放，禁止复用旧代理")
             co.existing_only(reuse_browser)
             proxy = None
             use_proxy = bool(getattr(task, "use_proxy", False))
@@ -79,7 +82,11 @@ class BrowserManager:
                 try:
                     proxy = get_browser_proxy()
                 except Exception as exc:
+                    if require_new_proxy:
+                        raise BrowserStartError("重新获取代理失败") from exc
                     log(f"获取代理失败，改用直连：{exc}", level="WARNING")
+                if require_new_proxy and not proxy:
+                    raise BrowserStartError("重新获取代理失败：代理池未返回可用代理")
                 co.remove_argument("--proxy-server")
                 co.remove_argument("--no-proxy-server")
                 if proxy:
@@ -96,6 +103,9 @@ class BrowserManager:
                 co.set_load_mode("none")
             self.browser = Chromium(co)
             self.page = self.browser.latest_tab
+            if require_new_proxy:
+                # 恢复后的首页探测也可能失败；先更新租约 PID，确保故障浏览器可被回收。
+                self._register_started_browser()
             if reuse_browser:
                 log("复用已有浏览器，保留原代理配置，不重新获取代理")
             # 复用时不再获取代理，但原进程可能仍使用上次配置的代理。
@@ -107,6 +117,8 @@ class BrowserManager:
                 try:
                     self._check_target_page(target_url)
                 except Exception as exc:
+                    if require_new_proxy:
+                        raise
                     log(f"启用代理的任务访问目标页失败，重启浏览器并直连重试一次：{exc}", level="WARNING")
                     self.browser.quit(timeout=5, force=True)
                     self.browser = None
@@ -121,7 +133,8 @@ class BrowserManager:
                     if self.page is not None and not options.wait_page_load:
                         self.page.set.load_mode.none()
             ensure_browser_window_ready(self.page) # 确保浏览器窗口可见(防止截屏 录屏失败)
-            self._register_started_browser()
+            if not require_new_proxy:
+                self._register_started_browser()
             log(f"浏览器启动或接管成功 port={options.port} profile={options.user_data_path}")
             return self.page
         except Exception as exc:
@@ -138,6 +151,23 @@ class BrowserManager:
     def close(self):
         """保留浏览器进程，不主动关闭。"""
         log("任务结束后保留浏览器进程")
+
+    def restart_with_new_proxy(self, context, task):
+        """仅关闭当前租约的浏览器；恢复启动不得复用旧进程或回退直连。"""
+        if not getattr(task, "use_proxy", False):
+            raise BrowserStartError("重新获取代理要求任务启用代理")
+        options = self.build_options(context, task)
+        if self.browser is None:
+            raise BrowserStartError("当前浏览器不存在，无法执行登录网络恢复")
+        self.browser.quit(timeout=5, force=True)
+        self.browser = None
+        self.page = None
+        deadline = time.monotonic() + 5
+        while not BrowserPortRegistry._is_port_available(options.port):
+            if time.monotonic() >= deadline:
+                raise BrowserStartError(f"旧浏览器端口 {options.port} 未释放，停止恢复")
+            time.sleep(0.1)
+        return self.start(context, task, require_new_proxy=True)
 
     def _register_started_browser(self):
         if not self.browser_lease or self.account_session_coordinator is None:

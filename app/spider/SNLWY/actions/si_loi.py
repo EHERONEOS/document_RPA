@@ -94,7 +94,7 @@ class SiLoiMixin:
         self._wait_loi_search_ready()
         row = selectors.loi_row_selector(bl_no)
         if not self.dom._find(row, "目标提单行", required=False, timeout=5):
-            raise BusinessError("上传保函按钮不可用")
+            raise BusinessError("该单号 无法上传保函 请确认")
         self._find_loi_upload_button(row).click()
         self._wait_loi(self._loi_dialog, "点击上传保函后未出现弹窗")
 
@@ -169,7 +169,7 @@ class SiLoiMixin:
                 if time.monotonic() >= deadline:
                     break
                 time.sleep(0.1)
-        raise BusinessError("上传保函按钮不可用")
+        raise BusinessError("该单号 无法上传保函 请确认")
 
     def _loi_type_options(self: "SnlwySiLoiTask"):
         def selectable():

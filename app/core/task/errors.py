@@ -37,6 +37,13 @@ class LoginError(RpaError):
 
     code = 403
 
+
+class LoginNetworkError(LoginError):
+    """登录校验请求网络异常，可由船司登录入口有限恢复。"""
+
+    code = 502
+
+
 class LoginErrHandleError(RpaError):
     """登录失败，需要手动操作。"""
 
