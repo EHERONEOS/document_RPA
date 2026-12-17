@@ -169,6 +169,47 @@ class BrowserManager:
             time.sleep(0.1)
         return self.start(context, task, require_new_proxy=True)
 
+    def restart_with_clean_profile(self, context, task):
+        """保留实际启动参数，将旧 profile 归档后在原租约端口启动空 profile。"""
+        from copy import deepcopy
+        from uuid import uuid4
+        from DrissionPage import Chromium
+
+        if self.browser is None or self.page is None:
+            raise BrowserStartError("当前浏览器不存在，无法重建 profile")
+        # 接管浏览器时内存中的 options 不一定包含原进程代理，必须读取实际参数。
+        arguments = self.page.run_cdp("Browser.getBrowserCommandLine")["arguments"]
+        co = deepcopy(self.browser._chromium_options)
+        proxy_flags = ("--proxy-", "--no-proxy-server")
+        for argument in list(co.arguments):
+            if argument.startswith(proxy_flags):
+                co.remove_argument(argument.split("=", 1)[0])
+        for argument in arguments:
+            if argument.startswith(proxy_flags):
+                flag, sep, value = argument.partition("=")
+                co.set_argument(flag, value if sep else None)
+        options = self.build_options(context, task)
+        self.browser.quit(timeout=5, force=True)
+        self.browser = self.page = None
+        deadline = time.monotonic() + 5
+        while not BrowserPortRegistry._is_port_available(options.port):
+            if time.monotonic() >= deadline:
+                raise BrowserStartError("旧浏览器端口未释放，停止重建 profile")
+            time.sleep(0.1)
+        profile = Path(options.user_data_path)
+        if profile.exists():
+            profile.rename(profile.with_name(profile.name + ".before-login-" + uuid4().hex))
+        profile.mkdir(parents=True, exist_ok=True)
+        co.set_local_port(options.port)
+        co.set_user_data_path(str(profile))
+        co.existing_only(False)
+        self.browser = Chromium(co)
+        self.page = self.browser.latest_tab
+        self._register_started_browser()
+        ensure_browser_window_ready(self.page)
+        log("已重建干净浏览器 profile，沿用原进程代理参数")
+        return self.page
+
     def _register_started_browser(self):
         if not self.browser_lease or self.account_session_coordinator is None:
             return

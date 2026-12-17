@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from DrissionPage._functions.keys import Keys
 from DrissionPage.errors import NoRectError
 
-from app.core.task.errors import BusinessError, ElementNotFoundError, FormValidationError
+from app.core.task.errors import BusinessError, ElementNotFoundError, ElementOperationError, FormValidationError
 from app.spider.SNLWY import selectors
 
 if TYPE_CHECKING:
@@ -16,10 +16,13 @@ if TYPE_CHECKING:
 
 _CONTENT_PART = "*[contains(@class,'cm-content')]"
 _CONTENT_CLEAR = "*[contains(@class,'textarea-clear-icon')]"
+_CONTENT_SHELL = "*[contains(@class,'codemirror-shell')]"
 _TEXTAREA_PART = "*[contains(@class,'el-textarea__inner')]"
 _INPUT_PART = "*[contains(@class,'el-input__inner')]"
 _SELECT_INPUT = "*[contains(@class,'el-select__input')]"
 _SELECT_DISPLAY = "*[contains(@class,'el-select')]"
+_DIALOG_SELECT_INPUT = "input[contains(concat(' ',normalize-space(@class),' '),' el-select__input ')]"
+_DIALOG_SELECT_DISPLAY = "div[contains(concat(' ',normalize-space(@class),' '),' el-select ')]"
 _VALUE_INPUT_MARKERS = ("el-input__inner", "el-textarea__inner")
 _CONTAINER_TYPE_LABELS = {"HC": "HC-高箱", "RF": "RF-冷冻"}
 
@@ -186,11 +189,16 @@ class SiFillContainerCargoMixin:
         if current_value == expected_value:
             return
         if not is_value_input and current_value and current_value.strip() != "请输入":
-            self.dom._find(field_selector, label).hover()
-            self.dom.click(
-                selectors.cargo_content_selector(label, _CONTENT_CLEAR),
-                f"清除{label}",
-            )
+            # cm-content 随长文本撑高，悬停其中心可能落在可见编辑框外。
+            self.dom._find(selectors.cargo_content_selector(label, _CONTENT_SHELL), label).hover()
+            clear_selector = selectors.cargo_content_selector(label, _CONTENT_CLEAR)
+            clear_name = f"清除{label}"
+            clear_button = self.dom._find(clear_selector, clear_name)
+            if not clear_button.wait.clickable(timeout=5, raise_err=False):
+                raise ElementOperationError(
+                    f"{clear_name}元素不可点击：{clear_selector}；悬停外层编辑框后等待=5s"
+                )
+            self.dom.click(clear_selector, clear_name)
         self.dom.input_text(field_selector, expected_value, name=label)
 
     def _verify_cargo_summary(self: "SnlwySiTask") -> None:
@@ -338,8 +346,8 @@ class SiFillContainerCargoMixin:
         """按弹窗顺序填写单箱信息，启用 VGM 后继续填写称重信息。"""
         name = f"第{index + 1}个箱"
 
-        # 1. 箱号和箱型：箱号标签带星号，可搜索下拉先输入再选同名选项。
-        self._fill_dialog_select(container, name, "箱号*", "containerNo", search=True)
+        # 必填星号由 CSS 渲染。输入箱号后选择同名选项。
+        self._fill_dialog_select(container, name, "箱号", "containerNo", search=True)
         self._verify_container_autofill(container, name)
         self._fill_dialog_select(container, name, "箱经营人", "soc")
 
@@ -380,10 +388,10 @@ class SiFillContainerCargoMixin:
         container_no = _text(container.get("containerNo")).strip()
         for _ in range(10):
             size = self.dom.get_text(
-                selectors.container_dialog_selector("尺寸", _SELECT_DISPLAY), f"{name}尺寸",
+                selectors.container_dialog_selector("尺寸", _DIALOG_SELECT_DISPLAY), f"{name}尺寸",
             ).strip()
             kind = self.dom.get_text(
-                selectors.container_dialog_selector("箱型", _SELECT_DISPLAY), f"{name}箱型",
+                selectors.container_dialog_selector("箱型", _DIALOG_SELECT_DISPLAY), f"{name}箱型",
             ).strip()
             if size and kind and "请选择" not in size and "请选择" not in kind:
                 break
@@ -430,8 +438,10 @@ class SiFillContainerCargoMixin:
         if not value:
             return
         field_name = f"{name}{label}"
-        field_selector = selectors.container_dialog_selector(label, _SELECT_INPUT)
-        display_selector = selectors.container_dialog_selector(label, _SELECT_DISPLAY)
+        display_selector = selectors.container_dialog_selector(label, _DIALOG_SELECT_DISPLAY)
+        field_selector = (
+            selectors.container_dialog_selector(label, _DIALOG_SELECT_INPUT) if search else display_selector
+        )
         self._scroll_dialog_field(field_selector, field_name)
         display = self.dom.get_text(display_selector, field_name).strip()
         if value == display and display != "请选择":

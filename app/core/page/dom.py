@@ -193,7 +193,7 @@ class DomHelper:
         return False  
 
 
-    def input_text(self, locator, value, name=None, required=True, blur=True,timeout=5):
+    def input_text(self, locator, value, name=None, required=True, blur=True,timeout=5, sensitive=False):
         """输入文本。"""
         name = name or locator
         element = self._find(locator, name, required, timeout)
@@ -203,7 +203,8 @@ class DomHelper:
         original_value = str(element.value or "")
         if original_value == expected_value:
             return True
-        log(f"输入{name}: {_value_text(expected_value)}")
+        masked = sensitive or element.attr("type") == "password"
+        log(f"输入{name}: {'***' if masked else _value_text(expected_value)}")
         element.click()
         element_class = element.attr("class") or ""
         if any(cls in element_class.split() for cls in self.JS_CLEAR_CLASSES):

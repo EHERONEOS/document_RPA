@@ -14,11 +14,12 @@ IDENTITY_PASSWORD = "c:#password"
 IDENTITY_SUBMIT = "c:#next"
 IDENTITY_ERROR_MESSAGES = "c:#api .error p"
 COOKIE_ACCEPT_BUTTON = "c:#onetrust-accept-btn-handler"
+COOKIE_PRIVACY_TITLE = "x://*[normalize-space()='We value your privacy']"
 COOKIE_ACCEPT_ALL_BUTTON = (
-    "x://*[normalize-space()='We value your privacy']"
-    "/ancestor::*[.//button[normalize-space()='Accept All']][1]"
+    COOKIE_PRIVACY_TITLE + "/ancestor::*[.//button[normalize-space()='Accept All']][1]"
     "//button[normalize-space()='Accept All']"
 )
+COOKIE_BOOKINGS_PROMPT = COOKIE_PRIVACY_TITLE + " | //*[@id='onetrust-accept-btn-handler']"
 
 
 EBOOKINGS_URL ="https://www.mymsc.com/myMSC/dashboard/ebookings" # 提单列表页面
@@ -37,9 +38,11 @@ RESET_CREATE_CANCEL = "c:#modalCreate+button"
 
 BOOKING_SEARCH_INPUT = "c:.textSearchContainer input"
 SEARCH_BUTTON = "c:.searchBar+button"
-BOOKING_FIRST_NUMBER = "c:.MuiDataGrid-virtualScrollerRenderZone>div:nth-child(1) .bknumber"
-BOOKING_FIRST_STATUS = "c:.MuiDataGrid-virtualScrollerRenderZone>div:nth-child(1) .MuiGrid-item:nth-child(3)"
-BOOKING_FIRST_BUTTON = "c:.MuiDataGrid-virtualScrollerRenderZone>div:nth-child(1) .buttons-container-responsive .responsive"
+BOOKING_ROWS = "c:.MuiDataGrid-virtualScrollerRenderZone > div"
+BOOKING_ROW_NUMBER = "c:.bknumber"
+BOOKING_ROW_STATUS = "c:.MuiGrid-item:nth-child(3)"
+BOOKING_ROW_BUTTON = "c:.buttons-container-responsive .responsive"
+BOOKING_GRID_OVERLAY = "c:.MuiDataGrid-overlay"
 
 SHIPPING_INSTRUCTIONS_URL = "https://www.mymsc.com/myMSC/shippinginstructions/shippinginstructions" # 填单页面
 FREE_FORM_ESI_URL = "https://www.mymsc.com/myMSC/shippinginstructions/freeeditshippinginstructions" # 拆并单填单页面

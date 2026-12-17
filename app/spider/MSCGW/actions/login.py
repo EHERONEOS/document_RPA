@@ -22,32 +22,37 @@ class LoginMixin:
 
     def login(self: "MscgwBase") -> None:
         """优先复用 Cookie，必要时只由一个任务提交账号凭据。"""
-        # self._open_login_page()
-        # self.util_redis.delete(self.cookies_redis_key)
         self._open_home_page()
         if self._is_logged_in():
             self.save_cookies(self.cookies_redis_key, expire_hours=self.cookies_expire_hours)
             self.logger.info("MSC 已登录")
             return
 
+        if self._try_cached_login():
+            return
 
-        self.set_page_cookies(self.cookies_redis_key)
-        self._open_home_page()
-        if self._is_logged_in():
-            self.save_cookies(self.cookies_redis_key, expire_hours=self.cookies_expire_hours)
-            self.logger.info("获取redis cookie 登录成功")
+        self.logger.warn("MSC 缓存登录失败，全新 profile 加原 Redis Cookie 重试一次")
+        page = self.browser_manager.restart_with_clean_profile(self.context, self)
+        self._bind_page_helpers(page)
+        if self._try_cached_login():
             return
 
         while not self.claim_credential_login():
-            self.set_page_cookies(self.cookies_redis_key)
-            self._open_home_page()
-            if self._is_logged_in():
-                self.logger.info("MSC 已复用其他任务刷新后的 Cookie")
+            if self._try_cached_login():
                 return
-        
         self._login_with_credentials()
         self.save_cookies(self.cookies_redis_key, expire_hours=self.cookies_expire_hours)
 
+    def _try_cached_login(self: "MscgwBase") -> bool:
+        """只清理浏览器状态；失败时不删除或覆盖 Redis Cookie。"""
+        self._clear_auth_state()
+        self.set_page_cookies(self.cookies_redis_key)
+        self._open_home_page()
+        if not self._is_logged_in():
+            return False
+        self.save_cookies(self.cookies_redis_key, expire_hours=self.cookies_expire_hours)
+        self.logger.info("获取redis cookie 登录成功")
+        return True
 
     def _open_home_page(self: "MscgwBase") -> None:
         """打开 myMSC 首页。"""
@@ -75,6 +80,7 @@ class LoginMixin:
         except Exception as exc:
             self.logger.warn(f"MSC 登录服务失败，回退浏览器自动化登录：{exc}")
 
+        self._clear_auth_state()
         self._login_with_browser(account, password)
 
     def _login_with_service_cookies(self: "MscgwBase", account: str, password: str) -> None:
@@ -103,6 +109,7 @@ class LoginMixin:
         if not isinstance(cookies, dict) or not cookies:
             raise LoginError("MSC 登录服务未返回有效 Cookie")
 
+        self._clear_auth_state()
         self.page.set.cookies(cookies)
         self._open_home_page()
         if not self._is_logged_in():
@@ -110,10 +117,29 @@ class LoginMixin:
 
     def _login_with_browser(self: "MscgwBase", account: str, password: str) -> None:
         """执行原有 Azure AD B2C 自动化登录流程。"""
+        self.page.get(LOGIN_URL, show_errmsg=True)
+        self.page.wait.doc_loaded()
+        if self._is_logged_in():
+            return
         if self._is_auth_in():
             self._submit_login(account, password)
         else:
             self._submit_auth(account, password)
+
+    def _clear_auth_state(self: "MscgwBase") -> None:
+        """清理 MSC 认证域持久状态及当前标签会话，不改变代理。"""
+        self.page.get("about:blank")
+        for origin in (
+            "https://www.mymsc.com",
+            "https://mscciam.b2clogin.com",
+            "https://identityserver.msc.com",
+        ):
+            self.page.run_cdp("Storage.clearDataForOrigin", origin=origin, storageTypes="all")
+            self.page.run_cdp("DOMStorage.clear", storageId={
+                "securityOrigin": origin, "isLocalStorage": False,
+            })
+        self.page.get("about:blank")
+        self.page.run_cdp("Network.clearBrowserCache")
 
     def _submit_auth(self: "MscgwBase", account: str, password: str) -> None:
         """提交 Azure AD B2C 授权。"""
@@ -134,6 +160,7 @@ class LoginMixin:
             selectors.IDENTITY_PASSWORD,
             password,
             "MSC 登录密码",
+            sensitive=True,
             timeout=10,
         )
         self.dom.click(selectors.IDENTITY_SUBMIT, "MSC 登录提交按钮", timeout=10)

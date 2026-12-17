@@ -35,7 +35,7 @@ class SiSaveSubmitMixin:
             self.logger.success(f"截单保存成功")
             self.si_shadow.click(selectors.SAVE_SUCCESS_OK, name="保存成功确认按钮",by_js=True)
             self.page.wait.doc_loaded()
-            self.si_shadow = self.dom.get_shadow_root(selectors.FREE_ESI_SHADOW, timeout=20)
+            self.si_shadow = self.dom.get_shadow_root(selectors.FREE_ESI_SHADOW, timeout=60)
             preview_clicked = False
             for _ in range(40):
                 preview_btn = self.si_shadow._find(selectors.PREVIEW_BTN, name="预览按钮", timeout=1, required=False)
@@ -98,7 +98,7 @@ class SiSaveSubmitMixin:
             raise BusinessError("等待保存成功消息60s失败 截单保存失败")
         self.si_shadow.click(selectors.SAVE_SUCCESS_OK, name="保存成功确认按钮", by_js=True)
         self.page.wait.doc_loaded()
-        self.si_shadow = self.dom.get_shadow_root(selectors.SI_SHADOW, timeout=20)
+        self.si_shadow = self.dom.get_shadow_root(selectors.SI_SHADOW, timeout=60)
         for _ in range(120):
             preview_btn = self.si_shadow._find(selectors.PREVIEW_BTN, name="预览按钮", timeout=1, required=False)
             if preview_btn and preview_btn.states.is_enabled:

@@ -1,5 +1,6 @@
 import json
 import time
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -60,7 +61,7 @@ class HttpHelper:
         res_type: bool = True,
         is_regex: bool = False,
         required: bool = True,
-        request_params: dict[str, Any] | None = None,
+        request_params: dict[str, Any] | Callable[[dict[str, Any]], bool] | None = None,
         name: str | None = None,
         diagnose_network: bool = False,
     ) -> dict[str, Any] | None:
@@ -139,7 +140,7 @@ class HttpHelper:
     def _request_params_match(
         cls,
         packet: Any,
-        expected: dict[str, Any],
+        expected: dict[str, Any] | Callable[[dict[str, Any]], bool],
     ) -> bool:
         """匹配查询参数、表单参数或 JSON 请求体中的字段。"""
         params = getattr(packet.request, "params", None) or {}
@@ -152,6 +153,8 @@ class HttpHelper:
 
         # 合并后可同时匹配 URL 查询参数和 POST 请求体参数。
         actual = {**params, **post_data}
+        if callable(expected):
+            return expected(actual)
         return cls._mapping_contains(actual, expected)
 
     @staticmethod

@@ -10,6 +10,7 @@ from app.spider.common.field_verify import FieldVerificationMixin
 class MscgwBase(FieldVerificationMixin, LoginMixin, BaseRpaTask):
     """复用 MSCGW 账号的 Cookie 和登录流程。"""
 
+    use_proxy = True
     carrier_code = "MSCGW"
     login_url = selectors.LOGIN_URL
     index_url = selectors.INDEX_URL

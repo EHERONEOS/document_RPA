@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from app.core.logging.logger import log
 from app.core.task.errors import BusinessError, FormValidationError
 from app.spider.MSCGW import selectors
 
@@ -59,15 +60,7 @@ class SiFillContainerCargoMixin:
                     name=f"{index + 1}集装箱选择集装箱类型",
                 )
             else:
-                self.si_shadow.click(
-                    f"c:#panel{index + 1}-header [data-testid=container-options-button]",
-                    name=f"{index + 1}集装箱操作按钮",
-                )
-                self.si_shadow.click(
-                    f"x://*[@id='panel{index + 1}-header']//*[@id='split-button-menu']/li["
-                    "normalize-space()='Edit Container']",
-                    name=f"{index + 1}集装箱编辑按钮",
-                )
+                self._click_container_edit(index + 1)
                 time.sleep(2)
 
             self.http.wait_api_finished(
@@ -201,6 +194,25 @@ class SiFillContainerCargoMixin:
             self.si_shadow.click(selectors.CONTAINER_SAVE_BTN, name=f"保存{index + 1}集装箱")
             if not self._wait_for_container_save():
                 raise BusinessError(f"集装箱 {index + 1} 保存失败")
+
+    def _click_container_edit(self: "MscgwSiTask", panel_index: int) -> None:
+        options_button = f"c:#panel{panel_index}-header [data-testid=container-options-button]"
+        edit_item = (
+            f"x://*[@id='panel{panel_index}-header']//*[@id='split-button-menu']/li["
+            "normalize-space()='Edit Container']"
+        )
+        edit_name = f"{panel_index}集装箱编辑按钮"
+        max_retries = 3
+
+        for attempt in range(max_retries + 1):
+            if attempt:
+                # 菜单可能在上一次等待超时后出现，先检查，避免再次点击把菜单关掉。
+                if self.si_shadow.click(edit_item, name=edit_name, required=False, timeout=0):
+                    return
+                log(f"{edit_name}未出现，重新点击操作按钮（第 {attempt}/{max_retries} 次重试）")
+            self.si_shadow.click(options_button, name=f"{panel_index}集装箱操作按钮")
+            if self.si_shadow.click(edit_item, name=edit_name, required=attempt == max_retries):
+                return
 
     def _find_existing_cargo_item(
         self: "MscgwSiTask", container_number: int, cargo_number: int, timeout: int = 15

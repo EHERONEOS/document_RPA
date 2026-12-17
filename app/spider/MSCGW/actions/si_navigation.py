@@ -6,11 +6,17 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from app.core.task.errors import BusinessError, ElementNotFoundError
+from app.core.task.errors import BusinessError, ElementNotFoundError, ElementOperationError
 from app.spider.MSCGW import selectors
 
 if TYPE_CHECKING:
+    from DrissionPage._elements.chromium_element import ChromiumElement
+
+    from app.core.page.dom import DomHelper
     from app.spider.MSCGW.tasks.mscgw_si import MscgwSiTask
+
+
+_EMPTY_BOOKING_MESSAGES = {"no rows", "no results", "no results found", "no bookings found"}
 
 
 class SiNavigationMixin:
@@ -42,22 +48,59 @@ class SiNavigationMixin:
         else:
             raise BusinessError("booking列表查询失败") from last_error
 
+        self._dismiss_booking_cookie_banner()
         self.dom.input_text(selectors.BOOKING_SEARCH_INPUT, bookingNo, "搜索框", timeout=10)
+        previous_empty_overlay = self._booking_empty_overlay()
         self.dom.click(selectors.SEARCH_BUTTON, "搜索按钮")
-        page_booking_no = self.dom.get_text(
-            selectors.BOOKING_FIRST_NUMBER, "第一条Booking Number", required=False
-        )
-        if not page_booking_no:
-            raise BusinessError("未找到到Booking Number，可能是因为Booking Number不存在")
-        if page_booking_no != bookingNo:
-            raise BusinessError(f"Booking Number不匹配,页面值为{page_booking_no},消息值为{bookingNo}")
-        page_status = self.dom.get_text(
-            selectors.BOOKING_FIRST_STATUS, "第一条Booking Status", required=False
-        )
+        row = self._wait_for_booking_result(bookingNo, previous_empty_overlay)
+        page_status = row.get_text(selectors.BOOKING_ROW_STATUS, "Booking Status", required=False)
         if page_status != "Confirmed":
             raise BusinessError(f"{bookingNo} 状态不是Confirmed,页面值为{page_status}")
-        self.dom.click(selectors.BOOKING_FIRST_BUTTON, "跳转填单页面")
+        row.click(selectors.BOOKING_ROW_BUTTON, "跳转填单页面")
         self._wait_for_shippinginstructions()
+
+    def _dismiss_booking_cookie_banner(self: "MscgwSiTask") -> None:
+        button = self.dom._find(selectors.COOKIE_ACCEPT_ALL_BUTTON, timeout=2, required=False)
+        if not button or not button.states.is_displayed:
+            button = self.dom._find(selectors.COOKIE_ACCEPT_BUTTON, timeout=0, required=False)
+        if button and button.states.is_displayed:
+            button.click()
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            prompts = self.dom._find_eles(selectors.COOKIE_BOOKINGS_PROMPT, timeout=0, required=False)
+            if not any(
+                prompt.states.is_displayed and prompt.run_js("return this.getClientRects().length > 0;")
+                for prompt in prompts
+            ):
+                return
+            time.sleep(0.25)
+        raise ElementOperationError("MSC Bookings Cookie 弹窗未关闭")
+
+    def _booking_empty_overlay(self: "MscgwSiTask") -> tuple[ChromiumElement, str] | None:
+        overlay = self.dom._find(selectors.BOOKING_GRID_OVERLAY, timeout=0, required=False)
+        if overlay and overlay.states.is_displayed:
+            message = overlay.text.strip().rstrip(".").casefold()
+            if message in _EMPTY_BOOKING_MESSAGES:
+                return overlay, message
+        return None
+
+    def _wait_for_booking_result(
+        self: "MscgwSiTask", booking_no: str, previous_empty_overlay: tuple[ChromiumElement, str] | None
+    ) -> DomHelper:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            for row in self.dom._find_eles(selectors.BOOKING_ROWS, timeout=0, required=False):
+                number = row.ele(selectors.BOOKING_ROW_NUMBER, timeout=0)
+                if number and number.text.strip() == booking_no and row.states.is_displayed:
+                    return self.dom._clone(row)
+            time.sleep(0.25)
+
+        # 给目标行留出渲染时间，避免把刷新过程中的空列表误报为无结果。
+        empty_overlay = self._booking_empty_overlay()
+        if empty_overlay and empty_overlay != previous_empty_overlay:
+            raise BusinessError(f"MSC 订舱搜索查无结果：{booking_no}")
+        raise ElementNotFoundError(f"MSC 订舱搜索页面结果等待超时：{booking_no}")
 
     def _goto_create_shippinginstruction(self: "MscgwSiTask") -> None:
         """跳转至空白提单页面。"""
