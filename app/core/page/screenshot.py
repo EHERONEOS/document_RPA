@@ -70,6 +70,9 @@ class Screenshot:
                 return file_path
             except Exception as e:
                 self.logger.error(f"截图失败，第{attempt}/{retry}次: {e}")
+                if error and isinstance(e, TimeoutError):
+                    # 失败取证是尽力而为。浏览器未响应时，让任务尽快回传原始异常。
+                    raise RpaError("失败截图超时，已停止重试") from e
         raise RpaError("页面截图失败")
 
 

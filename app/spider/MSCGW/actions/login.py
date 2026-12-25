@@ -18,6 +18,7 @@ class LoginMixin:
     """复用 myMSC 会话，并在失效时通过 Azure AD B2C 登录。"""
 
     login_wait_seconds = 30
+    login_service_timeout = (3, 30)  # 连接和读取超时，单位为秒
     cookies_expire_hours = 3
 
     def login(self: "MscgwBase") -> None:
@@ -28,31 +29,24 @@ class LoginMixin:
             self.logger.info("MSC 已登录")
             return
 
-        if self._try_cached_login():
-            return
 
-        self.logger.warn("MSC 缓存登录失败，全新 profile 加原 Redis Cookie 重试一次")
-        page = self.browser_manager.restart_with_clean_profile(self.context, self)
-        self._bind_page_helpers(page)
-        if self._try_cached_login():
+        self.set_page_cookies(self.cookies_redis_key)
+        self._open_home_page()
+        if self._is_logged_in():
+            self.save_cookies(self.cookies_redis_key, expire_hours=self.cookies_expire_hours)
+            self.logger.info("获取redis cookie 登录成功")
             return
 
         while not self.claim_credential_login():
-            if self._try_cached_login():
+            self.set_page_cookies(self.cookies_redis_key)
+            self._open_home_page()
+            if self._is_logged_in():
+                self.logger.info("MSC 已复用其他任务刷新后的 Cookie")
                 return
+
         self._login_with_credentials()
         self.save_cookies(self.cookies_redis_key, expire_hours=self.cookies_expire_hours)
 
-    def _try_cached_login(self: "MscgwBase") -> bool:
-        """只清理浏览器状态；失败时不删除或覆盖 Redis Cookie。"""
-        self._clear_auth_state()
-        self.set_page_cookies(self.cookies_redis_key)
-        self._open_home_page()
-        if not self._is_logged_in():
-            return False
-        self.save_cookies(self.cookies_redis_key, expire_hours=self.cookies_expire_hours)
-        self.logger.info("获取redis cookie 登录成功")
-        return True
 
     def _open_home_page(self: "MscgwBase") -> None:
         """打开 myMSC 首页。"""
@@ -74,17 +68,19 @@ class LoginMixin:
         if not account or not password:
             raise LoginError("MSC 登录缺少网站账号或密码")
 
+        started_at = time.monotonic()
         try:
             self._login_with_service_cookies(account, password)
             return
         except Exception as exc:
-            self.logger.warn(f"MSC 登录服务失败，回退浏览器自动化登录：{exc}")
+            elapsed = time.monotonic() - started_at
+            self.logger.warn(f"MSC 登录服务失败，耗时 {elapsed:.1f}s，回退浏览器自动化登录：{exc}")
 
-        self._clear_auth_state()
         self._login_with_browser(account, password)
 
     def _login_with_service_cookies(self: "MscgwBase", account: str, password: str) -> None:
         """调用本地登录服务获取 Cookie，并将其写入浏览器会话。"""
+        self.logger.info("开始请求 MSC 登录服务 Cookie")
         response = self.http.request(
             "POST",
             selectors.LOGIN_API_URL,
@@ -92,7 +88,7 @@ class LoginMixin:
                 "websiteAccount": account,
                 "websitePassword": password,
             },
-            timeout=self.login_wait_seconds,
+            timeout=self.login_service_timeout,
         )
         try:
             result: dict[str, Any] = response.json()
@@ -109,7 +105,6 @@ class LoginMixin:
         if not isinstance(cookies, dict) or not cookies:
             raise LoginError("MSC 登录服务未返回有效 Cookie")
 
-        self._clear_auth_state()
         self.page.set.cookies(cookies)
         self._open_home_page()
         if not self._is_logged_in():
@@ -117,29 +112,10 @@ class LoginMixin:
 
     def _login_with_browser(self: "MscgwBase", account: str, password: str) -> None:
         """执行原有 Azure AD B2C 自动化登录流程。"""
-        self.page.get(LOGIN_URL, show_errmsg=True)
-        self.page.wait.doc_loaded()
-        if self._is_logged_in():
-            return
         if self._is_auth_in():
             self._submit_login(account, password)
         else:
             self._submit_auth(account, password)
-
-    def _clear_auth_state(self: "MscgwBase") -> None:
-        """清理 MSC 认证域持久状态及当前标签会话，不改变代理。"""
-        self.page.get("about:blank")
-        for origin in (
-            "https://www.mymsc.com",
-            "https://mscciam.b2clogin.com",
-            "https://identityserver.msc.com",
-        ):
-            self.page.run_cdp("Storage.clearDataForOrigin", origin=origin, storageTypes="all")
-            self.page.run_cdp("DOMStorage.clear", storageId={
-                "securityOrigin": origin, "isLocalStorage": False,
-            })
-        self.page.get("about:blank")
-        self.page.run_cdp("Network.clearBrowserCache")
 
     def _submit_auth(self: "MscgwBase", account: str, password: str) -> None:
         """提交 Azure AD B2C 授权。"""

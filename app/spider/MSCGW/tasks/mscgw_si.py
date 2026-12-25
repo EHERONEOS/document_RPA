@@ -16,6 +16,7 @@ from app.spider.MSCGW.actions.si_navigation import SiNavigationMixin
 from app.spider.MSCGW.actions.si_download import SiDownloadMixin
 from app.spider.MSCGW.actions.si_save_submit import SiSaveSubmitMixin
 
+from app.core.task.errors import BusinessError
 
 class MscgwSiTask(
     SiNavigationMixin,
@@ -50,7 +51,7 @@ class MscgwSiTask(
 
     def execute_business(self) -> None:
         """按页面流程编排各个 SI 操作 Mixin。"""
-
+        # raise  BusinessError("再次测试异常")
         self._goto_navigation()
 
         if self.splitOrConsolidatedBill:

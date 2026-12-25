@@ -13,6 +13,10 @@ if TYPE_CHECKING:
     from app.spider.MSCGW.tasks.mscgw_si import MscgwSiTask
 
 
+class _ContainerNumberMismatch(Exception):
+    """中止本轮接口监听，重新输入箱号。"""
+
+
 class SiFillContainerCargoMixin:
     """封装集装箱及货物信息。"""
 
@@ -63,24 +67,7 @@ class SiFillContainerCargoMixin:
                 self._click_container_edit(index + 1)
                 time.sleep(2)
 
-            self.http.wait_api_finished(
-                url=(
-                    selectors.SEARCH_FREE_LOCATION_API
-                    if self.splitOrConsolidatedBill
-                    else selectors.SEARCH_LOCATION_API
-                ),
-                method=("POST",),
-                trigger=lambda: self.si_shadow.input_text(
-                    selectors.CONTAINER_NUM_INPUT,
-                    container.get("containerNo"),
-                    f"{index + 1} 集装箱Container Number",
-                ),
-                request_params={"operationName": "ValidateContainerNumber"},
-                required=False,
-                name="校验箱号接口"
-            )
-
-            self._verify_container_number(index)
+            self._fill_container_number(index, container.get("containerNo"))
             if not self._is_empty_expected_value(container.get("sealNo")):
                 self.si_shadow.input_text(
                     selectors.CONTAINER_SEAL_NO_INPUT,
@@ -210,7 +197,10 @@ class SiFillContainerCargoMixin:
                 if self.si_shadow.click(edit_item, name=edit_name, required=False, timeout=0):
                     return
                 log(f"{edit_name}未出现，重新点击操作按钮（第 {attempt}/{max_retries} 次重试）")
-            self.si_shadow.click(options_button, name=f"{panel_index}集装箱操作按钮")
+            options_name = f"{panel_index}集装箱操作按钮"
+            button = self.si_shadow._find(options_button, name=options_name)
+            button.scroll.to_see(center=True)
+            self.si_shadow.click(options_button, name=options_name)
             if self.si_shadow.click(edit_item, name=edit_name, required=attempt == max_retries):
                 return
 
@@ -242,11 +232,56 @@ class SiFillContainerCargoMixin:
             time.sleep(1)
         return False
 
-    def _verify_container_number(self: "MscgwSiTask", container_index: int) -> None:
-        """校验箱号已通过 MSC 官网校验。"""
-        verify_tip = self.si_shadow.get_text(selectors.CONTAINER_NUM_VERIFY)
-        if verify_tip != "Container verified!":
-            raise BusinessError(f"集装箱 {container_index + 1} 号箱号检验失败官网提示:{verify_tip}")
+    def _fill_container_number(self: "MscgwSiTask", index: int, number: str) -> None:
+        name = f"{index + 1} 集装箱Container Number"
+        expected = str(number or "")
+        if not expected.strip():
+            raise BusinessError(f"集装箱 {index + 1} 箱号为空")
+
+        def check_value():
+            actual = self.si_shadow.get_value(selectors.CONTAINER_NUM_INPUT, required=False, timeout=0)
+            if actual != expected:
+                raise _ContainerNumberMismatch(f"{name} 回读不一致，预期 {expected}，实际 {actual!r}")
+
+        def enter_number():
+            self.si_shadow.input_text(selectors.CONTAINER_NUM_INPUT, expected, name)
+            # 输入未生效时可能根本不会发请求，立即退出本轮监听。
+            check_value()
+
+        max_retries = 3
+        for attempt in range(max_retries + 1):
+            try:
+                self.http.wait_api_finished(
+                    url=(
+                        selectors.SEARCH_FREE_LOCATION_API
+                        if self.splitOrConsolidatedBill
+                        else selectors.SEARCH_LOCATION_API
+                    ),
+                    method=("POST",),
+                    trigger=enter_number,
+                    request_params={"operationName": "ValidateContainerNumber"},
+                    required=False,
+                    name="校验箱号接口",
+                )
+                deadline = time.monotonic() + 5
+                while True:
+                    tip = self.si_shadow.get_text(
+                        selectors.CONTAINER_NUM_VERIFY, required=False, timeout=0
+                    ).strip()
+                    # 异步刷新可能在输入后清空箱号。
+                    check_value()
+                    if tip == "Container verified!":
+                        return
+                    if tip:
+                        raise BusinessError(f"集装箱 {index + 1} 号箱号检验失败官网提示:{tip}")
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise BusinessError(f"集装箱 {index + 1} 箱号校验超时，5 秒内未出现官网提示")
+                    time.sleep(min(0.2, remaining))
+            except _ContainerNumberMismatch as exc:
+                if attempt == max_retries:
+                    raise BusinessError(f"{exc}，已重试 {max_retries} 次") from exc
+                log(f"{exc}，重新输入（第 {attempt + 1}/{max_retries} 次重试）")
 
     def _verify_container_cargo(self: "MscgwSiTask", container: dict, container_index: int) -> None:
         """在保存前校验箱信息与每条货物信息。"""

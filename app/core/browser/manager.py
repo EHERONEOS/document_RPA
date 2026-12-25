@@ -178,7 +178,7 @@ class BrowserManager:
         if self.browser is None or self.page is None:
             raise BrowserStartError("当前浏览器不存在，无法重建 profile")
         # 接管浏览器时内存中的 options 不一定包含原进程代理，必须读取实际参数。
-        arguments = self.page.run_cdp("Browser.getBrowserCommandLine")["arguments"]
+        arguments = self._browser_command_line()
         co = deepcopy(self.browser._chromium_options)
         proxy_flags = ("--proxy-", "--no-proxy-server")
         for argument in list(co.arguments):
@@ -209,6 +209,26 @@ class BrowserManager:
         ensure_browser_window_ready(self.page)
         log("已重建干净浏览器 profile，沿用原进程代理参数")
         return self.page
+
+    def _browser_command_line(self):
+        """读取实际进程参数，兼容未启用 enable-automation 的接管浏览器。"""
+        try:
+            return self.page.run_cdp("Browser.getBrowserCommandLine")["arguments"]
+        except Exception:
+            # CDP 在未启用 --enable-automation 时拒绝返回参数。
+            # 不能用接管时的 options 猜测，否则可能丢失现有代理。
+            import psutil
+
+            pid = browser_pid_from_page(self.page)
+            if pid is None:
+                raise BrowserStartError("无法确定浏览器 PID，无法读取实际启动参数")
+            try:
+                arguments = psutil.Process(pid).cmdline()
+            except (psutil.Error, OSError) as exc:
+                raise BrowserStartError("无法读取浏览器实际启动参数，停止重建 profile") from exc
+            if not arguments:
+                raise BrowserStartError("浏览器实际启动参数为空，停止重建 profile")
+            return arguments
 
     def _register_started_browser(self):
         if not self.browser_lease or self.account_session_coordinator is None:

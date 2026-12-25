@@ -36,7 +36,10 @@ class SnlwySiLoiTask(
             bl_no, groups = self._validate_loi_input()
 
         with self._step("02 查询提单并打开保函上传"):
-            self._open_loi_dialog(bl_no)
+            if self._open_loi_dialog(bl_no) is False:
+                self.success_code = 2002
+                self.remain_content = {}
+                return
 
         with self._step("03 选择保函文件类型"):
             self._select_loi_types(list(groups))
@@ -55,6 +58,7 @@ class SnlwySiLoiTask(
             self.capture_business_screenshot("BEFORE_SUBMIT_IMG", "提交前")
             self._submit_loi()
             self.capture_business_screenshot("AFTER_SUBMIT_IMG", "提交后")
+        self.remain_content = {}
 
     def _submit_loi(self) -> None:
         """点击确定并等待本次提交的文件上传成功提示。"""

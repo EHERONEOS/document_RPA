@@ -33,6 +33,8 @@ def infer_media_type(file_path) -> str:
 class BaseRpaTask:
     """RPA 任务生命周期基类。"""
 
+    success_code = 200
+
     # 配置 CSS 内容根节点后，业务和失败截图均临时展开该区域及其祖先。
     screenshot_expand_root_selector = None
 
@@ -137,7 +139,7 @@ class BaseRpaTask:
             self.execute_business()
             self.logger.info(f"任务执行成功 queue={self.context.queue_name}")
             success = True
-            code = 200
+            code = self.success_code
         except Exception as exc:
             self.logger.error(f"任务执行失败 queue={self.context.queue_name} error={exc}")
             success = False

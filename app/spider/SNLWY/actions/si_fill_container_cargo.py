@@ -19,8 +19,8 @@ _CONTENT_CLEAR = "*[contains(@class,'textarea-clear-icon')]"
 _CONTENT_SHELL = "*[contains(@class,'codemirror-shell')]"
 _TEXTAREA_PART = "*[contains(@class,'el-textarea__inner')]"
 _INPUT_PART = "*[contains(@class,'el-input__inner')]"
-_SELECT_INPUT = "*[contains(@class,'el-select__input')]"
-_SELECT_DISPLAY = "*[contains(@class,'el-select')]"
+_SELECT_INPUT = "input[contains(concat(' ',normalize-space(@class),' '),' el-select__input ')]"
+_SELECT_DISPLAY = "div[contains(concat(' ',normalize-space(@class),' '),' el-select ')]"
 _DIALOG_SELECT_INPUT = "input[contains(concat(' ',normalize-space(@class),' '),' el-select__input ')]"
 _DIALOG_SELECT_DISPLAY = "div[contains(concat(' ',normalize-space(@class),' '),' el-select ')]"
 _VALUE_INPUT_MARKERS = ("el-input__inner", "el-textarea__inner")
@@ -304,7 +304,7 @@ class SiFillContainerCargoMixin:
 
     def _confirm_container_dialog(self: "SnlwySiTask") -> None:
         """确认添加并等待弹窗关闭。"""
-        self._click_in_dialog(selectors.DIALOG_CONFIRM_BTN, "确定添加")
+        self._click_in_dialog(selectors.DIALOG_CONFIRM_BTN, "确定")
         self._continue_if_container_type_mismatch()
         for _ in range(10):
             if not self._container_dialog_visible():

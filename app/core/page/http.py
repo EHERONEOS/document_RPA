@@ -29,7 +29,7 @@ class HttpHelper:
         json: Any = None,
         headers: dict[str, str] | None = None,
         cookies: dict[str, str] | None = None,
-        timeout: int = 30,
+        timeout: float | tuple[float, float] = 30,
         **kwargs: Any,
     ) -> requests.Response:
         """发起 HTTP 请求并返回成功响应。"""

@@ -13,8 +13,8 @@ if TYPE_CHECKING:
     from app.spider.SNLWY.tasks.snlwy_si import SnlwySiTask
 
 _SHOW_ON_BL = "提单中显示"
-_SELECT_INPUT = "*[contains(@class,'el-select__input')]"
-_SELECT_DISPLAY = "*[contains(@class,'el-select')]"
+_SELECT_INPUT = "input[contains(concat(' ',normalize-space(@class),' '),' el-select__input ')]"
+_SELECT_DISPLAY = "div[contains(concat(' ',normalize-space(@class),' '),' el-select ')]"
 _CONTENT_PART = "*[contains(@class,'cm-content')]"
 _CONTENT_CLEAR = "*[contains(@class,'textarea-clear-icon')]"
 _INPUT_PART = "*[contains(@class,'el-input__inner')]"

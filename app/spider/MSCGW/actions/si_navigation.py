@@ -112,19 +112,22 @@ class SiNavigationMixin:
             trigger=lambda: self.dom.click(selectors.CREATE_CHECK_BOOKING_BTN),
             name="校验booking接口"
         )
-        create_btn = self.dom._find(selectors.CREATE_BOOKING_BTN, required=False, name="创建提单")
-        if create_btn:
-            create_btn.click()
-            self._wait_for_shippinginstructions()
-            return
-        reset_create_btn = self.dom._find(selectors.RESET_CREATE_BOOKING_BTN, required=False, name="重置创建")
-        if reset_create_btn and reset_create_btn.states.is_clickable:
-            reset_create_btn.click()
-            time.sleep(1)
-            self.dom.click(selectors.RESET_CREATE_SUBMIT, name="确认重置创建")
-            self.dom.click(selectors.RESET_CREATE_CANCEL, name="取消弹窗", required=False)
-            self._wait_for_shippinginstructions()
-            return
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            create_btn = self.dom._find(selectors.CREATE_BOOKING_BTN, required=False, timeout=0)
+            if create_btn and create_btn.states.is_clickable:
+                create_btn.click()
+                self._wait_for_shippinginstructions()
+                return
+            reset_create_btn = self.dom._find(selectors.RESET_CREATE_BOOKING_BTN, required=False, timeout=0)
+            if reset_create_btn and reset_create_btn.states.is_clickable:
+                reset_create_btn.click()
+                time.sleep(1)
+                self.dom.click(selectors.RESET_CREATE_SUBMIT, name="确认重置创建")
+                self.dom.click(selectors.RESET_CREATE_CANCEL, name="取消弹窗", required=False)
+                self._wait_for_shippinginstructions()
+                return
+            time.sleep(0.25)
 
         no_booking = self.dom._find(selectors.CHECK_NO_BOOKING, required=False)
         if no_booking:
@@ -143,22 +146,21 @@ class SiNavigationMixin:
     def _goto_free_form_esi(self: "MscgwSiTask") -> None:
         """跳转至拆单/并单页面。"""
         self.page.get(selectors.FREE_FORM_ESI_URL)
-        for _ in range(60):
-            url = str(getattr(self.page, "url", "") or "")
-            if selectors.FREE_FORM_ESI_URL in url:
-                self.dom._find("css:#documents", timeout=60, name="等待填单页面加载")
-                return
-            time.sleep(1)
-        raise BusinessError("MSC 未在 60 秒内跳转至 填单页面")
+        self._wait_for_shippinginstructions(selectors.FREE_FORM_ESI_URL)
 
-    def _wait_for_shippinginstructions(self: "MscgwSiTask") -> None:
-        """等待跳转到 Shipping Instructions。"""
-        for _ in range(60):
+    def _wait_for_shippinginstructions(
+        self: "MscgwSiTask", target_url: str = selectors.SHIPPING_INSTRUCTIONS_URL
+    ) -> None:
+        """在同一时间预算内等待目标 URL 和表单。"""
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
             url = str(getattr(self.page, "url", "") or "")
-            if selectors.SHIPPING_INSTRUCTIONS_URL in url:
-                self.dom._find("css:#documents", timeout=60, name="等待填单页面加载")
+            if target_url in url:
+                self.dom._find(
+                    "css:#documents", timeout=max(0, deadline - time.monotonic()), name="等待填单页面加载"
+                )
                 return
-            time.sleep(1)
+            time.sleep(0.25)
         raise BusinessError("MSC 未在 60 秒内跳转至 填单页面")
 
     def search_location_select(

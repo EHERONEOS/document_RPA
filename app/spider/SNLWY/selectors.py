@@ -160,7 +160,7 @@ CONTAINER_BOOKING_MISMATCH = (
 )
 VGM_TAB = "c:#tab-VGM"
 DIALOG_ADD_CONTAINER_BTN = "c:.si-container-modal .add-cntr-btn"
-DIALOG_CONFIRM_BTN = "x://*[contains(@class,'si-container-modal')]//button[normalize-space()='确定添加']"
+DIALOG_CONFIRM_BTN = "x://*[contains(@class,'si-container-modal')]//footer//button[normalize-space()='确定']"
 DIALOG_VGM_BTN = "x://*[contains(@class,'si-container-modal')]//button[contains(normalize-space(),'添加 VGM')]"
 CONTAINER_TYPE_MISMATCH_CONTINUE = (
     "x://*[contains(@class,'el-message-box')][contains(@class,'container-no-match-box')]"

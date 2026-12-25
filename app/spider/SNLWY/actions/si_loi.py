@@ -60,7 +60,7 @@ class SiLoiMixin:
         """)
         return dialog if visible else None
 
-    def _open_loi_dialog(self: "SnlwySiLoiTask", bl_no: str) -> None:
+    def _open_loi_dialog(self: "SnlwySiLoiTask", bl_no: str) -> bool:
         """取消遗留弹窗后重新查询目标提单，不复用未提交弹窗。"""
         self._cancel_loi_upload_dialog()
         if self._hash_path(self._page_url()) != self._hash_path(selectors.SIGN_PRINT_URL):
@@ -95,8 +95,15 @@ class SiLoiMixin:
         row = selectors.loi_row_selector(bl_no)
         if not self.dom._find(row, "目标提单行", required=False, timeout=5):
             raise BusinessError("该单号 无法上传保函 请确认")
+        if self.dom._find(
+            row + "//*[normalize-space(.)='免收' and not(*)]",
+            "目标提单保函免收状态", required=False, timeout=0,
+        ):
+            self.logger.info("[SNLWY][SI_LOI] 保函状态为免收，跳过后续操作")
+            return False
         self._find_loi_upload_button(row).click()
         self._wait_loi(self._loi_dialog, "点击上传保函后未出现弹窗")
+        return True
 
     def _wait_loi_search_ready(self: "SnlwySiLoiTask", timeout: float = 60):
         """签单页使用 base-query 查询区；排除缓存页面和禁用按钮。"""

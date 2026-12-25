@@ -1,10 +1,10 @@
+import json
 import time
 
 from app.core.task.context import TaskContext
 from app.spider.ZIM.base import CarrierBase
 from app.spider.ZIM import selectors
-from app.core.task.errors import BusinessError, FormValidationError, LoginError
-from app.utils.util_format import format_post_data
+from app.core.task.errors import BusinessError, FormValidationError
 
 class QtctZimSiTask(CarrierBase):
     """QTCT 客户的 ZIM SI 任务。"""  
@@ -33,20 +33,45 @@ class QtctZimSiTask(CarrierBase):
         self.fill_containers()
         self.verify_from()
         self.raise_if_unfilled_fields(stage="ZIM SI 填单流程")
-        # save_res =  self.http.wait_api_finished(
-        #     selectors.SAVE_SI_API,
-        #     trigger=lambda: self.dom.click(*selectors.SI_SAVE_BTN),
-        #     timeout=5,
-        #     required=False,
-        # )
-        # if not save_res:
-        #     err_tip = self.dom.get_text(*selectors.ERR_TIP_INFO,required=False, timeout=2) #查看提示文本if err_tip:
-        #     raise BusinessError(f"ZIM SI 填单失败，官网提示：{err_tip}" if err_tip else "ZIM SI 填单失败")
-        # # postData = format_post_data(save_res.get("postData",""))
-        # self.logger.info(f"ZIM SI 保存成功")
+        self.upload_record_files_on_failure = True
+        self.capture_business_screenshot("BEFORE_SUBMIT_IMG", "保存前")
+        save_res =  self.http.wait_api_finished(
+            selectors.SAVE_SI_API,
+            trigger=lambda: self.dom.click(*selectors.SI_SAVE_BTN),
+            timeout=5,
+            required=False,
+        )
+        self._validate_save_result(save_res)
+        self.logger.info(f"ZIM SI 保存成功")
+        self.capture_business_screenshot("AFTER_SUBMIT_IMG", "保存后")
         file_path = self.screenshot.page_shot(self.job_no,self.job_type,error=False)
         self.attachments.append(file_path)
-        pass
+
+    def _validate_save_result(self, save_res):
+        """仅官网明确返回 success=true 才确认保存，失败原因进入任务 remark。"""
+        response = save_res.get("response") if save_res else None
+        if isinstance(response, str):
+            try:
+                response = json.loads(response)
+            except ValueError:
+                response = None
+        if isinstance(response, dict) and response.get("success") is True:
+            return
+
+        # 官网 SaveHblComfirm 使用 Msg 返回字符串或校验错误数组。
+        message = response.get("Msg") if isinstance(response, dict) else None
+        if message:
+            if not isinstance(message, str):
+                message = json.dumps(message, ensure_ascii=False)
+            raise BusinessError(f"ZIM SI 保存失败，官网提示：{message}")
+
+        # 前端 Input error 会直接拦截保存，不产生接口请求。
+        err_tip = self.dom.get_text(*selectors.ERR_TIP_INFO, required=False, timeout=2)
+        if err_tip:
+            raise BusinessError(f"ZIM SI 保存失败，官网提示：{err_tip}")
+        if not save_res:
+            raise BusinessError("ZIM SI 保存失败：未收到保存接口响应，无法确认保存成功")
+        raise BusinessError("ZIM SI 保存失败：保存接口未明确返回 success=true，且未提供错误原因")
     
     def fill_base_fields(self):
         """填写基础提单信息。"""
